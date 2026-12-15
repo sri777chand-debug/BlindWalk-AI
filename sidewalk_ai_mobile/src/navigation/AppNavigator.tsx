@@ -1,39 +1,49 @@
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useAppSettings } from '../context/SettingsContext';
 import { AccessibilityMapScreen } from '../screens/AccessibilityMapScreen';
 import { DetectionResultScreen } from '../screens/DetectionResultScreen';
 import { HistoryScreen } from '../screens/HistoryScreen';
 import { HomeScreen } from '../screens/HomeScreen';
 import { LiveCameraScreen } from '../screens/LiveCameraScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { VoiceAssistantScreen } from '../screens/VoiceAssistantScreen';
 import { Colors } from '../theme/theme';
 import { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const AppNavigator: React.FC = () => {
+  const { settings } = useAppSettings();
+
   return (
     <NavigationContainer>
       <Stack.Navigator
         initialRouteName="Home"
         screenOptions={{
-          headerStyle: { backgroundColor: Colors.surface },
+          headerStyle: { backgroundColor: Colors.backgroundSecondary },
           headerTintColor: Colors.textPrimary,
           headerTitleStyle: { fontWeight: '800', fontSize: 19 },
+          headerShadowVisible: false,
           contentStyle: { backgroundColor: Colors.background },
-          animation: 'none',
+          animation: settings.reducedMotion ? 'none' : 'fade',
         }}
       >
         <Stack.Screen
           name="Home"
           component={HomeScreen}
-          options={{ title: 'Sidewalk AI' }}
+          options={{ title: 'BlindWalk AI' }}
         />
         <Stack.Screen
           name="LiveCamera"
           component={LiveCameraScreen}
-          options={{ title: 'Live Obstacle Detection' }}
+          options={{ title: 'AI Object Detection' }}
+        />
+        <Stack.Screen
+          name="VoiceAssistant"
+          component={VoiceAssistantScreen}
+          options={{ title: 'Voice Assistant' }}
         />
         <Stack.Screen
           name="DetectionResult"
@@ -43,7 +53,7 @@ export const AppNavigator: React.FC = () => {
         <Stack.Screen
           name="Settings"
           component={SettingsScreen}
-          options={{ title: 'Settings' }}
+          options={{ title: 'Profile & Settings' }}
         />
         <Stack.Screen
           name="History"
@@ -53,10 +63,9 @@ export const AppNavigator: React.FC = () => {
         <Stack.Screen
           name="AccessibilityMap"
           component={AccessibilityMapScreen}
-          options={{ title: 'Accessibility Map' }}
+          options={{ title: 'Smart Map' }}
         />
       </Stack.Navigator>
     </NavigationContainer>
   );
 };
-

@@ -1,8 +1,10 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  Alert,
   FlatList,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -12,6 +14,12 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { normalizeHazardCategory } from '../ai/aiIntegration';
 import { AccessibleButton } from '../components/AccessibleButton';
+import { BottomNavBar } from '../components/BottomNavBar';
+import {
+  BurgundyGradient,
+  FadeSlideIn,
+  SkeletonBlock,
+} from '../components/BurgundySurface';
 import { useAppSettings } from '../context/SettingsContext';
 import { RootStackParamList } from '../navigation/types';
 import {
@@ -22,7 +30,7 @@ import {
   clearDetectionHistory,
   loadDetectionHistory,
 } from '../services/storageService';
-import { Colors, Spacing, Typography } from '../theme/theme';
+import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
 import { HazardDetection } from '../types/detection';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'History'>;
@@ -32,6 +40,8 @@ interface UnifiedHistoryItem {
   source: 'local' | 'backend';
   detection: HazardDetection;
 }
+
+type HistoryFilter = 'ALL' | 'CRITICAL' | 'WARNING' | 'LOCAL' | 'BACKEND';
 
 function backendRecordToDetection(record: BackendHazardRecord): HazardDetection {
   return {
@@ -64,11 +74,15 @@ function backendRecordToDetection(record: BackendHazardRecord): HazardDetection 
 export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
   const { fontScale } = useAppSettings();
   const [items, setItems] = useState<UnifiedHistoryItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeFilter, setActiveFilter] = useState<HistoryFilter>('ALL');
   const [syncMessage, setSyncMessage] = useState<string>(
     'Showing local history. Tap Sync to include SQLite backend reports.'
   );
 
   const refreshHistory = useCallback(async () => {
+    setIsLoading(true);
     const localList = await loadDetectionHistory();
     const localItems: UnifiedHistoryItem[] = localList.map((det) => ({
       key: `local_${det.id}`,
@@ -97,6 +111,8 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
       setSyncMessage(
         `Offline mode: showing ${localItems.length} local detection(s).`
       );
+    } finally {
+      setIsLoading(false);
     }
   }, []);
 
@@ -106,45 +122,161 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
     }, [refreshHistory])
   );
 
-  const handleClearLocal = async () => {
-    await clearDetectionHistory();
-    await refreshHistory();
+  const handleClearLocal = () => {
+    Alert.alert(
+      'Clear Local History',
+      'Remove all locally saved detection records from this device? Backend SQLite records will remain intact.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear History',
+          style: 'destructive',
+          onPress: async () => {
+            await clearDetectionHistory();
+            await refreshHistory();
+          },
+        },
+      ]
+    );
   };
+
+  const criticalCount = useMemo(
+    () => items.filter((i) => i.detection.warningStatus === 'CRITICAL').length,
+    [items]
+  );
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (activeFilter === 'CRITICAL' && item.detection.warningStatus !== 'CRITICAL') {
+        return false;
+      }
+      if (activeFilter === 'WARNING' && item.detection.warningStatus !== 'WARNING') {
+        return false;
+      }
+      if (activeFilter === 'LOCAL' && item.source !== 'local') {
+        return false;
+      }
+      if (activeFilter === 'BACKEND' && item.source !== 'backend') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.detection.objectName.toLowerCase().includes(q) ||
+        item.detection.hazardCategory.toLowerCase().includes(q) ||
+        item.detection.direction.toLowerCase().includes(q)
+      );
+    });
+  }, [activeFilter, items, searchQuery]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <View style={styles.container}>
-        <View style={styles.syncBanner}>
-          <Text style={styles.syncText}>{syncMessage}</Text>
+        {/* Summary Header */}
+        <FadeSlideIn delay={0}>
+          <BurgundyGradient variant="blackToDeep" style={styles.summaryCard}>
+            <View style={styles.summaryRow}>
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryValue}>{items.length}</Text>
+                <Text style={styles.summaryLabel}>Total Logs</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryStat}>
+                <Text style={[styles.summaryValue, { color: Colors.softRose }]}>
+                  {criticalCount}
+                </Text>
+                <Text style={styles.summaryLabel}>Critical</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryStat}>
+                <Text style={styles.summaryValue}>
+                  {items.length - criticalCount}
+                </Text>
+                <Text style={styles.summaryLabel}>Warnings</Text>
+              </View>
+            </View>
+            <Text style={styles.syncText}>{syncMessage}</Text>
+          </BurgundyGradient>
+        </FadeSlideIn>
+
+        {/* Search & Filter Controls */}
+        <TextInput
+          accessibilityLabel="Search detection history"
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search object, category, or direction..."
+          placeholderTextColor={Colors.textMuted}
+          style={styles.searchInput}
+        />
+
+        <View style={styles.filterRow}>
+          {(['ALL', 'CRITICAL', 'WARNING', 'LOCAL', 'BACKEND'] as HistoryFilter[]).map(
+            (filterKey) => {
+              const selected = activeFilter === filterKey;
+              return (
+                <TouchableOpacity
+                  key={filterKey}
+                  accessible
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setActiveFilter(filterKey)}
+                  style={[styles.filterChip, selected && styles.filterChipActive]}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      selected && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {filterKey}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }
+          )}
         </View>
 
-        {items.length === 0 ? (
+        {/* Skeleton Loading / Empty / List */}
+        {isLoading && items.length === 0 ? (
+          <View style={styles.skeletonList}>
+            <SkeletonBlock height={88} borderRadius={16} />
+            <SkeletonBlock height={88} borderRadius={16} />
+            <SkeletonBlock height={88} borderRadius={16} />
+          </View>
+        ) : filteredItems.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Ionicons name="time-outline" size={48} color={Colors.accentCyan} />
+            <View style={styles.emptyIcon}>
+              <Ionicons name="time-outline" size={38} color={Colors.softRose} />
+            </View>
             <Text
               style={[
                 styles.emptyTitle,
                 { fontSize: Typography.sectionTitle * fontScale },
               ]}
             >
-              No Detection History Yet
+              {items.length === 0
+                ? 'No Detection History Yet'
+                : 'No Matching Detections'}
             </Text>
             <Text style={styles.emptyBody}>
-              Obstacles detected on your camera or stored in the Flask SQLite
-              database will appear here with timestamps.
+              {items.length === 0
+                ? 'Obstacles detected on your camera or stored in the Flask SQLite database will appear here with timestamps.'
+                : 'Try clearing your search or selecting ALL to see every logged obstacle.'}
             </Text>
           </View>
         ) : (
           <FlatList
-            data={items}
+            data={filteredItems}
             keyExtractor={(item) => item.key}
             contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
             renderItem={({ item }) => {
               const det = item.detection;
               const dt = new Date(det.detectedAtIso);
               const dateLabel = dt.toLocaleDateString();
               const timeLabel = dt.toLocaleTimeString();
               const confPct = Math.round(det.confidence * 100);
+              const isCritical = det.warningStatus === 'CRITICAL';
 
               return (
                 <TouchableOpacity
@@ -168,19 +300,22 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                     <View
                       style={[
                         styles.statusBadge,
-                        det.warningStatus === 'CRITICAL'
-                          ? styles.badgeCritical
-                          : styles.badgeWarning,
+                        isCritical ? styles.badgeCritical : styles.badgeWarning,
                       ]}
                     >
+                      <Ionicons
+                        name={isCritical ? 'alert-circle' : 'warning'}
+                        size={12}
+                        color={Colors.textPrimary}
+                      />
                       <Text style={styles.badgeText}>{det.warningStatus}</Text>
                     </View>
                   </View>
 
                   <Text style={styles.metaRow}>
                     {item.source === 'backend' ? 'SQLite Backend' : 'Local Device'}{' '}
-                    • Confidence: {confPct}%
-                    {det.isMockData ? ' • [MOCK UI TEST]' : ''}
+                    • {det.direction} • {confPct}%
+                    {det.isMockData ? ' • [MOCK]' : ''}
                   </Text>
                   {det.latitude !== undefined && det.longitude !== undefined ? (
                     <Text style={styles.timestamp}>
@@ -213,6 +348,8 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
           ) : null}
         </View>
       </View>
+
+      <BottomNavBar activeTab="History" />
     </SafeAreaView>
   );
 };
@@ -227,29 +364,96 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     gap: Spacing.sm,
   },
-  syncBanner: {
-    backgroundColor: Colors.surface,
-    borderColor: Colors.surfaceBorder,
-    borderWidth: 1,
-    borderRadius: 10,
-    padding: Spacing.sm,
+  summaryCard: {
+    borderRadius: TouchTargets.cardRadius,
+    borderWidth: 1.5,
+    borderColor: Colors.roseBurgundy,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  summaryStat: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  summaryValue: {
+    color: Colors.textPrimary,
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  summaryLabel: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  summaryDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: Colors.surfaceBorder,
   },
   syncText: {
     color: Colors.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  searchInput: {
+    backgroundColor: Colors.surfaceElevated,
+    borderColor: Colors.surfaceBorder,
+    borderWidth: 1,
+    borderRadius: 12,
+    color: Colors.textPrimary,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  filterChip: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 10,
+    backgroundColor: Colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Colors.surfaceBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterChipActive: {
+    backgroundColor: Colors.primaryBurgundy,
+    borderColor: Colors.softRose,
+  },
+  filterChipText: {
+    color: Colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  filterChipTextActive: {
+    color: Colors.textPrimary,
+    fontWeight: '800',
+  },
+  skeletonList: {
+    flex: 1,
+    gap: Spacing.sm,
+    paddingTop: Spacing.xs,
   },
   listContent: {
     gap: Spacing.sm,
-    paddingBottom: Spacing.md,
+    paddingBottom: Spacing.sm,
   },
   historyCard: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceElevated,
     borderColor: Colors.surfaceBorder,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: Spacing.md,
-    gap: 6,
+    gap: 5,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -264,14 +468,17 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
     borderWidth: 1,
   },
   badgeCritical: {
     backgroundColor: Colors.criticalBg,
-    borderColor: Colors.criticalBorder,
+    borderColor: Colors.softRose,
   },
   badgeWarning: {
     backgroundColor: Colors.warningBg,
@@ -279,17 +486,17 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     color: Colors.textPrimary,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   metaRow: {
-    color: Colors.accentCyan,
-    fontSize: 14,
+    color: Colors.softRose,
+    fontSize: 13,
     fontWeight: '700',
   },
   timestamp: {
     color: Colors.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
   },
   emptyCard: {
     flex: 1,
@@ -298,6 +505,16 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: Spacing.sm,
   },
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: Colors.burgundyTint,
+    borderWidth: 1,
+    borderColor: Colors.roseBurgundy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   emptyTitle: {
     color: Colors.textPrimary,
     fontWeight: '800',
@@ -305,9 +522,9 @@ const styles = StyleSheet.create({
   },
   emptyBody: {
     color: Colors.textSecondary,
-    fontSize: 16,
+    fontSize: 15,
     textAlign: 'center',
-    lineHeight: 24,
+    lineHeight: 22,
   },
   footer: {
     gap: Spacing.xs,

@@ -75,11 +75,12 @@ export interface HazardDetection {
 export interface AppSettings {
   voiceAlertsEnabled: boolean;
   alertVolume: number; // 0.0 to 1.0
-  language: 'en-US' | 'en-GB' | 'en-IN' | 'es-ES' | 'hi-IN' | 'fr-FR';
+  language: 'en-US' | 'en-GB' | 'en-IN' | 'ta-IN' | 'es-ES' | 'hi-IN' | 'fr-FR';
   speechRate: 'slow' | 'normal' | 'fast';
   highContrastBorders: boolean;
   largeTextMode: boolean;
   hapticFeedbackEnabled: boolean;
+  reducedMotion?: boolean;
   aiInferenceMode: AIInferenceMode;
   autoReportToBackend: boolean;
 }
@@ -92,6 +93,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   highContrastBorders: true,
   largeTextMode: false,
   hapticFeedbackEnabled: true,
+  reducedMotion: false,
   aiInferenceMode: 'auto',
   autoReportToBackend: true,
 };

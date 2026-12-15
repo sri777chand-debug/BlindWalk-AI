@@ -1,14 +1,22 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useAppSettings } from '../context/SettingsContext';
 import { Colors, Spacing, Typography } from '../theme/theme';
 import { HazardDirection } from '../types/detection';
-import { useAppSettings } from '../context/SettingsContext';
 
 interface DirectionIndicatorProps {
   activeDirection: HazardDirection | null;
 }
 
-const REGIONS: HazardDirection[] = ['LEFT', 'CENTRE', 'RIGHT'];
+const REGIONS: Array<{
+  key: HazardDirection;
+  icon: keyof typeof Ionicons.glyphMap;
+}> = [
+  { key: 'LEFT', icon: 'arrow-back' },
+  { key: 'CENTRE', icon: 'arrow-up' },
+  { key: 'RIGHT', icon: 'arrow-forward' },
+];
 
 export const DirectionIndicator: React.FC<DirectionIndicatorProps> = ({
   activeDirection,
@@ -26,26 +34,31 @@ export const DirectionIndicator: React.FC<DirectionIndicatorProps> = ({
       }
       style={styles.container}
     >
-      {REGIONS.map((dir) => {
-        const isActive = activeDirection === dir;
+      {REGIONS.map(({ key, icon }) => {
+        const isActive = activeDirection === key;
         return (
           <View
-            key={dir}
+            key={key}
             style={[
               styles.cell,
               isActive ? styles.cellActive : styles.cellInactive,
             ]}
           >
+            <Ionicons
+              name={icon}
+              size={16}
+              color={isActive ? Colors.textPrimary : Colors.textMuted}
+            />
             <Text
               style={[
                 styles.label,
                 {
-                  color: isActive ? Colors.whiteButtonText : Colors.textMuted,
-                  fontSize: Typography.body * fontScale,
+                  color: isActive ? Colors.textPrimary : Colors.textMuted,
+                  fontSize: Typography.caption * fontScale,
                 },
               ]}
             >
-              {dir}
+              {key}
             </Text>
           </View>
         );
@@ -62,17 +75,24 @@ const styles = StyleSheet.create({
   cell: {
     flex: 1,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 12,
+    flexDirection: 'row',
+    gap: 6,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
+    borderWidth: 1.5,
   },
   cellActive: {
-    backgroundColor: Colors.whiteButtonBg,
-    borderColor: Colors.accentCyan,
+    backgroundColor: Colors.primaryBurgundy,
+    borderColor: Colors.softRose,
+    shadowColor: Colors.roseBurgundy,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 4,
   },
   cellInactive: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceElevated,
     borderColor: Colors.surfaceBorder,
   },
   label: {
@@ -80,4 +100,3 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
 });
-

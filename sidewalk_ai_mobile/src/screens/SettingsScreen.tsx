@@ -9,21 +9,25 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { AccessibleButton } from '../components/AccessibleButton';
+import { BottomNavBar } from '../components/BottomNavBar';
+import { BurgundyGradient, FadeSlideIn } from '../components/BurgundySurface';
 import {
   getBackendBaseUrl,
   setBackendBaseUrl,
 } from '../config/apiConfig';
 import { useAppSettings } from '../context/SettingsContext';
 import { voiceAlertService } from '../services/ttsService';
-import { Colors, Spacing, Typography } from '../theme/theme';
+import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
 import { AIInferenceMode, AppSettings } from '../types/detection';
 
 const VOLUME_OPTIONS = [0.25, 0.5, 0.75, 1.0] as const;
 const LANGUAGE_OPTIONS: Array<{ code: AppSettings['language']; label: string }> = [
   { code: 'en-US', label: 'English (US)' },
-  { code: 'en-GB', label: 'English (UK)' },
   { code: 'en-IN', label: 'English (India)' },
+  { code: 'ta-IN', label: 'Tamil (தமிழ்)' },
+  { code: 'en-GB', label: 'English (UK)' },
   { code: 'hi-IN', label: 'Hindi' },
   { code: 'es-ES', label: 'Spanish' },
   { code: 'fr-FR', label: 'French' },
@@ -56,32 +60,72 @@ export const SettingsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        {/* Voice Alert Toggle */}
-        <View style={styles.card}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchTextWrap}>
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Profile Header Card */}
+        <FadeSlideIn delay={0}>
+          <BurgundyGradient variant="blackToDeep" style={styles.profileCard}>
+            <View style={styles.avatar}>
+              <Ionicons name="person" size={30} color={Colors.textPrimary} />
+            </View>
+            <View style={styles.profileInfo}>
               <Text
                 style={[
-                  styles.cardTitle,
+                  styles.profileName,
                   { fontSize: Typography.sectionTitle * fontScale },
                 ]}
               >
-                Voice Alerts
+                BlindWalk AI Profile
               </Text>
-              <Text style={styles.cardDesc}>
-                Speak obstacle warnings aloud using Android Text-to-Speech
+              <Text style={styles.profileMeta}>
+                Engine: {settings.aiInferenceMode.toUpperCase()} • Language:{' '}
+                {settings.language}
               </Text>
+              <View style={styles.profilePillRow}>
+                <View style={styles.profilePill}>
+                  <Text style={styles.profilePillText}>
+                    {settings.largeTextMode ? 'Large Text' : 'Standard Text'}
+                  </Text>
+                </View>
+                <View style={styles.profilePill}>
+                  <Text style={styles.profilePillText}>
+                    {settings.voiceAlertsEnabled ? 'Voice Active' : 'Voice Muted'}
+                  </Text>
+                </View>
+              </View>
             </View>
-            <Switch
-              accessibilityLabel="Enable or disable voice alerts"
-              value={settings.voiceAlertsEnabled}
-              onValueChange={(val) => updateSettings({ voiceAlertsEnabled: val })}
-              trackColor={{ false: '#334155', true: Colors.primaryBlueBright }}
-              thumbColor={Colors.whiteButtonBg}
-            />
+          </BurgundyGradient>
+        </FadeSlideIn>
+
+        {/* Voice Alert Toggle */}
+        <FadeSlideIn delay={50}>
+          <View style={styles.card}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextWrap}>
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    { fontSize: Typography.sectionTitle * fontScale },
+                  ]}
+                >
+                  Voice Alerts & Notifications
+                </Text>
+                <Text style={styles.cardDesc}>
+                  Speak obstacle warnings aloud using Android Text-to-Speech
+                </Text>
+              </View>
+              <Switch
+                accessibilityLabel="Enable or disable voice alerts"
+                value={settings.voiceAlertsEnabled}
+                onValueChange={(val) => updateSettings({ voiceAlertsEnabled: val })}
+                trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+                thumbColor={Colors.textPrimary}
+              />
+            </View>
           </View>
-        </View>
+        </FadeSlideIn>
 
         {/* AI Inference Engine & Backend Reporting */}
         <View style={styles.card}>
@@ -135,8 +179,8 @@ export const SettingsScreen: React.FC = () => {
               onValueChange={(val) =>
                 updateSettings({ autoReportToBackend: val })
               }
-              trackColor={{ false: '#334155', true: Colors.primaryBlueBright }}
-              thumbColor={Colors.whiteButtonBg}
+              trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+              thumbColor={Colors.textPrimary}
             />
           </View>
 
@@ -232,7 +276,7 @@ export const SettingsScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Accessibility Settings */}
+        {/* Accessibility & Appearance Settings */}
         <View style={styles.card}>
           <Text
             style={[
@@ -240,22 +284,22 @@ export const SettingsScreen: React.FC = () => {
               { fontSize: Typography.sectionTitle * fontScale },
             ]}
           >
-            Accessibility Settings
+            Accessibility & Appearance
           </Text>
 
           <View style={styles.switchRow}>
             <View style={styles.switchTextWrap}>
               <Text style={styles.subSettingTitle}>High-Contrast Borders</Text>
               <Text style={styles.cardDesc}>
-                Stronger bright borders around buttons and cards
+                Stronger burgundy borders around buttons and cards
               </Text>
             </View>
             <Switch
               accessibilityLabel="Toggle high contrast borders"
               value={settings.highContrastBorders}
               onValueChange={(val) => updateSettings({ highContrastBorders: val })}
-              trackColor={{ false: '#334155', true: Colors.primaryBlueBright }}
-              thumbColor={Colors.whiteButtonBg}
+              trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+              thumbColor={Colors.textPrimary}
             />
           </View>
 
@@ -272,8 +316,8 @@ export const SettingsScreen: React.FC = () => {
               accessibilityLabel="Toggle large text mode"
               value={settings.largeTextMode}
               onValueChange={(val) => updateSettings({ largeTextMode: val })}
-              trackColor={{ false: '#334155', true: Colors.primaryBlueBright }}
-              thumbColor={Colors.whiteButtonBg}
+              trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+              thumbColor={Colors.textPrimary}
             />
           </View>
 
@@ -292,8 +336,26 @@ export const SettingsScreen: React.FC = () => {
               onValueChange={(val) =>
                 updateSettings({ hapticFeedbackEnabled: val })
               }
-              trackColor={{ false: '#334155', true: Colors.primaryBlueBright }}
-              thumbColor={Colors.whiteButtonBg}
+              trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+              thumbColor={Colors.textPrimary}
+            />
+          </View>
+
+          <View style={styles.divider} />
+
+          <View style={styles.switchRow}>
+            <View style={styles.switchTextWrap}>
+              <Text style={styles.subSettingTitle}>Reduced Motion</Text>
+              <Text style={styles.cardDesc}>
+                Disable decorative entrance and pulse animations
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="Toggle reduced motion"
+              value={Boolean(settings.reducedMotion)}
+              onValueChange={(val) => updateSettings({ reducedMotion: val })}
+              trackColor={{ false: '#2C2226', true: Colors.roseBurgundy }}
+              thumbColor={Colors.textPrimary}
             />
           </View>
 
@@ -331,12 +393,14 @@ export const SettingsScreen: React.FC = () => {
           variant="primary"
           onPress={() =>
             voiceAlertService.speakAnnouncement(
-              'Sidewalk AI voice alerts are active.',
+              'BlindWalk AI voice alerts are active.',
               settings
             )
           }
         />
       </ScrollView>
+
+      <BottomNavBar activeTab="Settings" />
     </SafeAreaView>
   );
 };
@@ -351,11 +415,61 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xl,
     gap: Spacing.md,
   },
+  profileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    borderRadius: TouchTargets.cardRadius,
+    borderWidth: 1.5,
+    borderColor: Colors.roseBurgundy,
+    padding: Spacing.md,
+  },
+  avatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Colors.primaryBurgundy,
+    borderWidth: 1.5,
+    borderColor: Colors.softRose,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileInfo: {
+    flex: 1,
+    gap: 4,
+  },
+  profileName: {
+    color: Colors.textPrimary,
+    fontWeight: '900',
+  },
+  profileMeta: {
+    color: Colors.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  profilePillRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 4,
+  },
+  profilePill: {
+    backgroundColor: 'rgba(8, 8, 8, 0.55)',
+    borderWidth: 1,
+    borderColor: Colors.surfaceBorder,
+    borderRadius: TouchTargets.pillRadius,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  profilePillText: {
+    color: Colors.softRose,
+    fontSize: 11,
+    fontWeight: '800',
+  },
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceElevated,
     borderColor: Colors.surfaceBorder,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: TouchTargets.cardRadius,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -365,12 +479,12 @@ const styles = StyleSheet.create({
   },
   subSettingTitle: {
     color: Colors.textPrimary,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
   },
   cardDesc: {
     color: Colors.textSecondary,
-    fontSize: 14,
+    fontSize: 13,
     marginTop: 2,
   },
   switchRow: {
@@ -388,13 +502,13 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   urlInput: {
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: Colors.background,
     borderColor: Colors.surfaceBorder,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 12,
     color: Colors.textPrimary,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
     fontSize: 15,
   },
   savedText: {
@@ -414,8 +528,8 @@ const styles = StyleSheet.create({
   chip: {
     flex: 1,
     minHeight: 48,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceElevated,
+    borderRadius: 12,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.surfaceBorder,
     alignItems: 'center',
@@ -425,8 +539,8 @@ const styles = StyleSheet.create({
   langChip: {
     width: '48%',
     minHeight: 48,
-    borderRadius: 10,
-    backgroundColor: Colors.surfaceElevated,
+    borderRadius: 12,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.surfaceBorder,
     alignItems: 'center',
@@ -434,17 +548,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   chipSelected: {
-    backgroundColor: Colors.whiteButtonBg,
-    borderColor: Colors.accentCyan,
-    borderWidth: 2,
+    backgroundColor: Colors.primaryBurgundy,
+    borderColor: Colors.softRose,
+    borderWidth: 1.5,
   },
   chipText: {
-    color: Colors.textPrimary,
-    fontSize: 15,
+    color: Colors.textSecondary,
+    fontSize: 14,
     fontWeight: '700',
   },
   chipTextSelected: {
-    color: Colors.whiteButtonText,
+    color: Colors.textPrimary,
     fontWeight: '800',
   },
 });

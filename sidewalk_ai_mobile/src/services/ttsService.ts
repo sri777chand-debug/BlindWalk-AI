@@ -15,6 +15,11 @@ const RATE_MAP: Record<AppSettings['speechRate'], number> = {
 class VoiceAlertService {
   private lastSpokenAt: Map<string, number> = new Map();
   private cooldownMs = 3000;
+  private lastMessage: string = '';
+
+  getLastAnnouncement(): string {
+    return this.lastMessage;
+  }
 
   async speakAlert(
     message: string,
@@ -33,6 +38,7 @@ class VoiceAlertService {
       return false;
     }
     this.lastSpokenAt.set(key, now);
+    this.lastMessage = message.trim();
 
     try {
       if (status === 'CRITICAL') {
@@ -54,6 +60,7 @@ class VoiceAlertService {
     if (!settings.voiceAlertsEnabled || !message.trim()) {
       return;
     }
+    this.lastMessage = message.trim();
     try {
       await Speech.stop();
       Speech.speak(message, {
