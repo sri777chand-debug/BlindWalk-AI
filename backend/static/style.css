@@ -100,6 +100,17 @@ select {
   color: #d6e4f5;
 }
 
+.category-filters h2 { font-size: 1rem; color: #38bdf8; margin-bottom: 8px; }
+.category-filter-row { display: flex; align-items: center; gap: 8px; min-height: 36px; color: #d6e4f5; }
+.category-filter-row input { width: 20px; height: 20px; accent-color: #38bdf8; }
+.severity-legend { color: #d6e4f5; font-size: .8rem; line-height: 1.5; margin-top: 8px; }
+.severity-low { color: #34d399; }
+.severity-medium { color: #fbbf24; }
+.severity-high { color: #f87171; }
+.severity-unknown { color: #9fb6d4; }
+.hazard-detail { line-height: 1.5; max-width: 260px; overflow-wrap: anywhere; }
+.route-line { color: #38bdf8; }
+
 .legend h2,
 .hazard-list-section h2 {
   font-size: 1rem;
@@ -166,6 +177,12 @@ select {
   position: relative;
 }
 
+body.embedded-map { display: block; height: 100vh; overflow: hidden; }
+body.embedded-map .top-bar,
+body.embedded-map .sidebar { display: none; }
+body.embedded-map .layout,
+body.embedded-map .map-wrap { width: 100%; height: 100%; min-height: 0; }
+
 #map {
   width: 100%;
   height: 100%;
@@ -181,5 +198,12 @@ select {
     border-right: none;
     border-top: 2px solid #2a4b7c;
   }
+}
+
+@media (max-width: 520px) {
+  .sidebar { max-height: 48vh; padding: 12px; }
+  .top-bar { padding: 12px; }
+  .controls { width: 100%; }
+  .controls .btn, .controls select { flex: 1 1 140px; }
 }
 

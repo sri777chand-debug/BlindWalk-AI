@@ -11,7 +11,7 @@
   />
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
 </head>
-<body>
+<body class="{{ 'embedded-map' if embedded else '' }}">
   <header class="top-bar">
     <div class="brand">
       <h1>Sidewalk AI – Accessibility Map</h1>
@@ -43,13 +43,13 @@
 
       <section class="legend">
         <h2>Hazard Categories</h2>
-        <ul>
-          <li><span class="dot dot-manhole"></span> Open Manhole</li>
-          <li><span class="dot dot-broken"></span> Broken Sidewalk</li>
-          <li><span class="dot dot-barrier"></span> Construction Barrier</li>
-          <li><span class="dot dot-twowheeler"></span> Parked Two-Wheeler</li>
-          <li><span class="dot dot-other"></span> Other / Roadside Obstacle</li>
-        </ul>
+        <ul id="category-legend"></ul>
+        <p class="severity-legend">Marker outline: <span class="severity-low">Low</span> · <span class="severity-medium">Medium</span> · <span class="severity-high">High</span> · <span class="severity-unknown">Not recorded</span></p>
+      </section>
+
+      <section class="category-filters">
+        <h2>Filter categories</h2>
+        <div id="category-filters"></div>
       </section>
 
       <section class="hazard-list-section">

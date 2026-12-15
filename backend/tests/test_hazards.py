@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sqlite3
 import sys
 
 import pytest
@@ -21,6 +22,7 @@ def client(tmp_path: Path):
 
     class IsolatedTestConfig(TestingConfig):
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_file.as_posix()}"
+        UPLOAD_FOLDER = tmp_path / "uploads"
 
     app = create_app(IsolatedTestConfig)
     with app.test_client() as test_client:
@@ -31,11 +33,161 @@ def test_health_and_map_routes(client):
     resp = client.get("/api/health")
     assert resp.status_code == 200
     assert resp.get_json()["status"] == "ok"
+    assert resp.get_json()["database"] == "ok"
 
     map_resp = client.get("/map")
     assert map_resp.status_code == 200
     assert b"Sidewalk AI" in map_resp.data
     assert b"leaflet" in map_resp.data.lower()
+
+
+def test_categories_are_read_from_backend_configuration(client):
+    from config import Config
+
+    response = client.get("/api/hazards/categories")
+    assert response.status_code == 200
+    category_ids = {item["id"] for item in response.get_json()["categories"]}
+    assert category_ids == Config.ALLOWED_HAZARD_TYPES
+
+
+def test_nearby_empty_database_returns_empty_list(client):
+    response = client.get(
+        "/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius=500"
+    )
+    assert response.status_code == 200
+    assert response.get_json()["count"] == 0
+    assert response.get_json()["hazards"] == []
+
+
+def test_nearby_radii_distance_and_category_filter(client):
+    # Use the isolated test database. These are explicit test fixtures, not live app records.
+    types = ["open_manhole", "broken_sidewalk", "construction_barrier", "roadside_obstacle"]
+    offsets_m = [100, 300, 700, 1500]
+    for hazard_type, offset in zip(types, offsets_m):
+        response = client.post("/api/hazards", json={
+            "hazard_type": hazard_type,
+            "latitude": 12.9716 + offset / 111_195,
+            "longitude": 77.5946,
+            "confidence": 0.8,
+            "description": f"Test fixture at about {offset} m",
+            "timestamp": "2026-12-06T09:15:00Z",
+        })
+        assert response.status_code == 201
+
+    expected_counts = {250: 1, 500: 2, 1000: 3, 2500: 4}
+    for radius, expected_count in expected_counts.items():
+        response = client.get(
+            f"/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius={radius}"
+        )
+        assert response.status_code == 200
+        payload = response.get_json()
+        assert payload["count"] == expected_count
+        assert all(0 <= item["distance_meters"] <= radius for item in payload["hazards"])
+        assert payload["hazards"] == sorted(payload["hazards"], key=lambda item: item["distance_meters"])
+
+    filtered = client.get(
+        "/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius=2500&hazard_type=broken_sidewalk"
+    )
+    assert filtered.status_code == 200
+    assert [item["hazard_type"] for item in filtered.get_json()["hazards"]] == ["broken_sidewalk"]
+    all_with_distances = client.get(
+        "/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius=2500"
+    ).get_json()["hazards"]
+    assert [item["distance_meters"] for item in all_with_distances] == pytest.approx(
+        offsets_m, abs=1.0
+    )
+
+
+def test_health_and_nearby_report_database_connection_failure(client, monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    class BrokenQuery:
+        def limit(self, _count):
+            return self
+
+        def filter(self, *_args):
+            return self
+
+        def all(self):
+            raise SQLAlchemyError("simulated SQLite unavailable")
+
+    class BrokenSession:
+        def query(self, *_args):
+            return BrokenQuery()
+
+        def rollback(self):
+            pass
+
+    monkeypatch.setattr("routes.hazards.get_session", lambda: BrokenSession())
+    health = client.get("/api/health")
+    assert health.status_code == 503
+    assert health.get_json()["database"] == "unavailable"
+
+    nearby = client.get(
+        "/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius=500"
+    )
+    assert nearby.status_code == 500
+    assert "database" in nearby.get_json()["error"].lower()
+
+
+def test_multipart_report_persists_severity_and_photo(client):
+    from io import BytesIO
+
+    response = client.post("/api/hazards", data={
+        "hazard_type": "broken_sidewalk",
+        "latitude": "12.9716",
+        "longitude": "77.5946",
+        "confidence": "1",
+        "severity": "HIGH",
+        "description": "Large broken slab blocks wheelchair access",
+        "timestamp": "2026-12-06T09:15:00Z",
+        "photo": (BytesIO(b"\x89PNG\r\n\x1a\n"), "hazard.png", "image/png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 201
+    hazard = response.get_json()["hazard"]
+    assert hazard["severity"] == "HIGH"
+    assert hazard["photo_url"].startswith("/uploads/")
+
+    listed = client.get("/api/hazards/nearby?latitude=12.9716&longitude=77.5946&radius=250")
+    assert listed.status_code == 200
+    saved = listed.get_json()["hazards"][0]
+    assert saved["severity"] == "HIGH"
+    assert saved["photo_url"] == hazard["photo_url"]
+    photo_response = client.get(hazard["photo_url"])
+    assert photo_response.status_code == 200
+
+
+def test_existing_sqlite_schema_migrates_without_losing_rows(tmp_path: Path):
+    db_file = tmp_path / "legacy_hazards.db"
+    with sqlite3.connect(db_file) as connection:
+        connection.execute("""
+            CREATE TABLE hazards (
+                id INTEGER PRIMARY KEY,
+                hazard_type VARCHAR(80) NOT NULL,
+                latitude FLOAT NOT NULL,
+                longitude FLOAT NOT NULL,
+                confidence FLOAT NOT NULL,
+                description TEXT NOT NULL,
+                reported_at DATETIME NOT NULL,
+                status VARCHAR(32) NOT NULL
+            )
+        """)
+        connection.execute("""
+            INSERT INTO hazards (id, hazard_type, latitude, longitude, confidence, description, reported_at, status)
+            VALUES (1, 'open_manhole', 12.9716, 77.5946, 0.8, 'Legacy report', '2026-12-06 09:15:00', 'active')
+        """)
+
+    class LegacyDbConfig(TestingConfig):
+        SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_file.as_posix()}"
+
+    app = create_app(LegacyDbConfig)
+    with app.test_client() as client:
+        response = client.get("/api/hazards")
+    assert response.status_code == 200
+    hazard = response.get_json()["hazards"][0]
+    assert hazard["id"] == 1
+    assert hazard["severity"] is None
+    assert hazard["photo_url"] is None
 
 
 def test_create_and_retrieve_hazards(client):
@@ -204,6 +356,11 @@ def test_invalid_gps_and_missing_fields(client):
 
     bad_radius = client.get("/api/hazards/nearby?latitude=12.97&longitude=77.5&radius=-10")
     assert bad_radius.status_code == 400
+
+    invalid_nearby_coordinates = client.get(
+        "/api/hazards/nearby?latitude=91&longitude=181&radius=500"
+    )
+    assert invalid_nearby_coordinates.status_code == 400
 
 
 def test_error_handling_and_authorized_delete(client):

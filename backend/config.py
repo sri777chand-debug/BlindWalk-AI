@@ -20,6 +20,12 @@ class Config:
         "HAZARDS_DATABASE_URL",
         f"sqlite:///{DATABASE_PATH.as_posix()}",
     )
+    UPLOAD_FOLDER = Path(os.environ.get("HAZARD_UPLOAD_FOLDER", BASE_DIR / "uploads"))
+    MAX_CONTENT_LENGTH = 8 * 1024 * 1024
+    ALLOWED_PHOTO_MIME_TYPES = {"image/jpeg", "image/png", "image/webp"}
+    FOOT_ROUTING_BASE_URL = os.environ.get(
+        "FOOT_ROUTING_BASE_URL", "https://routing.openstreetmap.de/routed-foot"
+    )
 
     # Server binding: 0.0.0.0 allows Android devices on the same Wi-Fi LAN to connect
     HOST = os.environ.get("BACKEND_HOST", "0.0.0.0")

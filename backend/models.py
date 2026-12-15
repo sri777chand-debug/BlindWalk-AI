@@ -25,6 +25,9 @@ class Hazard(Base):
     longitude = Column(Float, nullable=False)
     confidence = Column(Float, nullable=False)
     description = Column(Text, nullable=False, default="")
+    # Nullable for legacy rows: no severity/photo was recorded for them.
+    severity = Column(String(16), nullable=True)
+    photo_filename = Column(String(255), nullable=True)
     reported_at = Column(DateTime(timezone=True), nullable=False, default=utc_now)
     status = Column(String(32), nullable=False, default="active", index=True)
 
@@ -42,6 +45,8 @@ class Hazard(Base):
             "longitude": round(float(self.longitude), 7),
             "confidence": round(float(self.confidence), 4),
             "description": self.description or "",
+            "severity": self.severity,
+            "photo_url": f"/uploads/{self.photo_filename}" if self.photo_filename else None,
             "reported_at": iso_time,
             "status": self.status,
         }
