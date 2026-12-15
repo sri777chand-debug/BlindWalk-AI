@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
 
 Base = declarative_base()
@@ -24,6 +24,16 @@ def init_db(database_uri: str) -> None:
     import models  # noqa: F401
 
     Base.metadata.create_all(bind=_engine)
+
+    # Additive SQLite migration. Existing records remain NULL/unknown.
+    inspector = inspect(_engine)
+    if "hazards" in inspector.get_table_names():
+        existing_columns = {column["name"] for column in inspector.get_columns("hazards")}
+        with _engine.begin() as connection:
+            if "severity" not in existing_columns:
+                connection.execute(text("ALTER TABLE hazards ADD COLUMN severity VARCHAR(16)"))
+            if "photo_filename" not in existing_columns:
+                connection.execute(text("ALTER TABLE hazards ADD COLUMN photo_filename VARCHAR(255)"))
 
 
 def get_session():

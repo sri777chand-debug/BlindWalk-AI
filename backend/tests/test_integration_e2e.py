@@ -7,7 +7,11 @@ from pathlib import Path
 import sys
 
 import pytest
-import ultralytics
+
+ultralytics = pytest.importorskip(
+    "ultralytics",
+    reason="YOLO end-to-end tests require the optional sidewalk_ai dependencies.",
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 if str(BACKEND_ROOT) not in sys.path:

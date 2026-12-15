@@ -41,7 +41,8 @@ export async function getLocationPermissionStatus(): Promise<
 }
 
 export async function getCurrentGpsCoordinates(
-  requestIfNeeded = false
+  requestIfNeeded = false,
+  allowLastKnown = true
 ): Promise<LocationReadResult> {
   try {
     let status = await getLocationPermissionStatus();
@@ -80,19 +81,21 @@ export async function getCurrentGpsCoordinates(
     };
   } catch {
     // Fallback to last known position if real-time fix times out indoors
-    try {
-      const lastKnown = await Location.getLastKnownPositionAsync();
-      if (lastKnown) {
-        return {
-          coords: {
-            latitude: lastKnown.coords.latitude,
-            longitude: lastKnown.coords.longitude,
-          },
-          permissionStatus: 'granted',
-        };
+    if (allowLastKnown) {
+      try {
+        const lastKnown = await Location.getLastKnownPositionAsync();
+        if (lastKnown) {
+          return {
+            coords: {
+              latitude: lastKnown.coords.latitude,
+              longitude: lastKnown.coords.longitude,
+            },
+            permissionStatus: 'granted',
+          };
+        }
+      } catch {
+        // Ignore fallback failure
       }
-    } catch {
-      // Ignore fallback failure
     }
     return {
       coords: null,

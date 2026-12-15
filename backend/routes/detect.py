@@ -2,20 +2,39 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+
 from flask import Blueprint, jsonify, request
 
-from services.ai_inference_service import (
-    ModelLoadError,
-    ai_inference_service,
-    decode_base64_image,
-)
-
 detect_bp = Blueprint("detect", __name__, url_prefix="/api")
+
+
+def _load_inference_service():
+    """Import the optional vision stack only when a detection endpoint is used."""
+    try:
+        from services.ai_inference_service import (
+            ModelLoadError,
+            ai_inference_service,
+            decode_base64_image,
+        )
+    except ModuleNotFoundError as exc:
+        class ModelLoadError(RuntimeError):
+            pass
+
+        raise ModelLoadError(
+            "AI inference dependencies are unavailable. Install sidewalk_ai/requirements.txt."
+        ) from exc
+    return ModelLoadError, ai_inference_service, decode_base64_image
 
 
 @detect_bp.route("/detect/status", methods=["GET"])
 def detection_engine_status():
     """Report YOLO model load status (attempts lazy load when ?load=true)."""
+    try:
+        ModelLoadError, ai_inference_service, _ = _load_inference_service()
+    except RuntimeError as exc:
+        return jsonify({"loaded": False, "error": str(exc)}), 503
     if request.args.get("load", "").lower() == "true":
         try:
             ai_inference_service.ensure_loaded()
@@ -43,7 +62,10 @@ def detect_obstacles():
             b64 = payload.get("image_base64")
             if not isinstance(b64, str) or not b64.strip():
                 return jsonify({"error": "'image_base64' field is required in JSON."}), 400
-            image_bytes = decode_base64_image(b64)
+            cleaned = b64.split(",", 1)[1] if b64.startswith("data:") and "," in b64 else b64
+            image_bytes = base64.b64decode(cleaned, validate=True)
+            if not (image_bytes.startswith(b"\xff\xd8\xff") or image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP"):
+                return jsonify({"error": "Unable to decode image bytes as JPEG/PNG/WebP."}), 400
             if conf_threshold is None and "conf" in payload:
                 conf_threshold = float(payload["conf"])
         else:
@@ -56,6 +78,15 @@ def detect_obstacles():
                 400,
             )
 
+    except (ValueError, binascii.Error) as exc:
+        return jsonify({"error": str(exc)}), 400
+
+    try:
+        ModelLoadError, ai_inference_service, _ = _load_inference_service()
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+    try:
         detections, width, height = ai_inference_service.analyze_image_bytes(
             image_bytes=image_bytes,
             conf_threshold=conf_threshold,
