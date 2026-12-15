@@ -65,13 +65,18 @@ export async function fetchNearbyHazards(
   )}&longitude=${encodeURIComponent(gps.longitude)}&radius=${encodeURIComponent(
     radiusMeters
   )}`;
-
-  const response = await fetch(url);
-  const payload = await response.json();
-  if (!response.ok) {
-    throw new Error(payload.error || `Backend error HTTP ${response.status}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7000);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    const payload = await response.json();
+    if (!response.ok) {
+      throw new Error(payload.error || `Backend error HTTP ${response.status}`);
+    }
+    return payload.hazards ?? [];
+  } finally {
+    clearTimeout(timer);
   }
-  return payload.hazards ?? [];
 }
 
 export async function fetchAllBackendHazards(): Promise<BackendHazardRecord[]> {

@@ -18,6 +18,7 @@ import {
 import { GpsCoordinates, reportHazardToBackend } from './backendApiService';
 import { appendDetectionHistory } from './storageService';
 import { voiceAlertService } from './ttsService';
+import { localizeHazardWarning } from '../voice/locales';
 
 export interface FrameAnalysisOutcome {
   engineConnected: boolean;
@@ -71,11 +72,14 @@ export async function processCameraFrame(
 
   const primaryAlert = mapped[0] ?? null;
   if (primaryAlert) {
-    await voiceAlertService.speakAlert(
-      primaryAlert.warningMessage,
+    const spokenWarning = localizeHazardWarning(primaryAlert, settings.language);
+    const englishFallback = localizeHazardWarning(primaryAlert, 'en-IN');
+    void voiceAlertService.speakAlert(
+      spokenWarning,
       primaryAlert.warningStatus,
       settings,
-      `${primaryAlert.objectName}:${primaryAlert.direction}:${primaryAlert.warningStatus}`
+      `${primaryAlert.objectName}:${primaryAlert.direction}:${primaryAlert.warningStatus}`,
+      englishFallback
     );
 
     if (settings.autoReportToBackend) {

@@ -9,12 +9,14 @@ import { LiveCameraScreen } from '../screens/LiveCameraScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { Colors } from '../theme/theme';
 import { RootStackParamList } from './types';
+import { voiceNavigationRef } from './voiceNavigation';
+import { VoiceHeaderButton } from '../components/VoiceHeaderButton';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const AppNavigator: React.FC = () => {
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={voiceNavigationRef}>
       <Stack.Navigator
         initialRouteName="Home"
         screenOptions={{
@@ -23,6 +25,7 @@ export const AppNavigator: React.FC = () => {
           headerTitleStyle: { fontWeight: '800', fontSize: 19 },
           contentStyle: { backgroundColor: Colors.background },
           animation: 'none',
+          headerRight: () => <VoiceHeaderButton />,
         }}
       >
         <Stack.Screen

@@ -2,6 +2,8 @@
  * Core TypeScript domain types for Sidewalk AI – Smart Accessibility Assistant.
  */
 
+import type { VoiceLanguage } from '../voice/VoiceLanguage';
+
 export type HazardDirection = 'LEFT' | 'CENTRE' | 'RIGHT';
 
 export type WarningStatus = 'CRITICAL' | 'WARNING' | 'CAUTION' | 'CLEAR';
@@ -12,6 +14,7 @@ export type AIInferenceMode = 'auto' | 'onnx' | 'backend';
 
 export type DetectionEngineStatus =
   | 'IDLE'
+  | 'PAUSED'
   | 'SCANNING'
   | 'OBSTACLE_DETECTED'
   | 'AI_DISCONNECTED'
@@ -75,23 +78,25 @@ export interface HazardDetection {
 export interface AppSettings {
   voiceAlertsEnabled: boolean;
   alertVolume: number; // 0.0 to 1.0
-  language: 'en-US' | 'en-GB' | 'en-IN' | 'es-ES' | 'hi-IN' | 'fr-FR';
+  language: VoiceLanguage;
   speechRate: 'slow' | 'normal' | 'fast';
   highContrastBorders: boolean;
   largeTextMode: boolean;
   hapticFeedbackEnabled: boolean;
   aiInferenceMode: AIInferenceMode;
   autoReportToBackend: boolean;
+  emergencyContactPhone: string;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   voiceAlertsEnabled: true,
   alertVolume: 1.0,
-  language: 'en-US',
+  language: 'en-IN',
   speechRate: 'normal',
   highContrastBorders: true,
   largeTextMode: false,
   hapticFeedbackEnabled: true,
   aiInferenceMode: 'auto',
   autoReportToBackend: true,
+  emergencyContactPhone: '',
 };

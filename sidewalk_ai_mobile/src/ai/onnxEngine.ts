@@ -19,7 +19,6 @@ import {
 // Static asset requires so Metro bundles both weights and label metadata
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ONNX_MODEL_ASSET = require('../../assets/models/sidewalk_yolo.onnx');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const CLASS_LABELS_JSON = require('../../assets/models/labels.json') as Record<
   string,
   string

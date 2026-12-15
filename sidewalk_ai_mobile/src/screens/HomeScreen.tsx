@@ -7,6 +7,7 @@ import { AccessibleButton } from '../components/AccessibleButton';
 import { useAppSettings } from '../context/SettingsContext';
 import { RootStackParamList } from '../navigation/types';
 import { Colors, Spacing, Typography } from '../theme/theme';
+import { VoiceCompanionPanel } from '../components/VoiceCompanionPanel';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
@@ -65,6 +66,8 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             </Text>
           </View>
         </View>
+
+        <VoiceCompanionPanel />
 
         {/* Primary Navigation Actions */}
         <View style={styles.actionsList}>

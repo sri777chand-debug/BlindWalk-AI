@@ -14,7 +14,7 @@ interface BackendDetectResponse {
   count: number;
   frame_width: number;
   frame_height: number;
-  detections: Array<{
+  detections: {
     objectName: string;
     hazard_type: string;
     confidence: number;
@@ -23,7 +23,7 @@ interface BackendDetectResponse {
     proximity: 'NEAR' | 'MEDIUM' | 'FAR' | 'UNKNOWN';
     warningStatus: 'CRITICAL' | 'WARNING' | 'CAUTION' | 'CLEAR';
     warningMessage: string;
-  }>;
+  }[];
   error?: string;
 }
 

@@ -18,6 +18,8 @@ import { processCameraFrame } from '../services/cameraService';
 import { getCurrentGpsCoordinates } from '../services/locationService';
 import { appendDetectionHistory } from '../services/storageService';
 import { voiceAlertService } from '../services/ttsService';
+import { getVoiceCopy, localizeHazardWarning } from '../voice/locales';
+import { CameraActionResult } from '../voice/VoiceAssistantContext';
 import {
   AppSettings,
   CameraFrameInput,
@@ -29,11 +31,16 @@ const SNAPSHOT_INTERVAL_MS = 950;
 const GPS_REFRESH_INTERVAL_MS = 6000;
 
 export function useSidewalkCamera(settings: AppSettings) {
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
   const cameraRef = useRef<CameraRef | null>(null);
   const { hasPermission, requestPermission } = useCameraPermission();
   const rearDevice = useCameraDevice('back');
 
   const [isDetecting, setIsDetecting] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [status, setStatus] = useState<DetectionEngineStatus>('IDLE');
   const [detections, setDetections] = useState<HazardDetection[]>([]);
   const [latestDetection, setLatestDetection] = useState<HazardDetection | null>(null);
@@ -79,7 +86,7 @@ export function useSidewalkCamera(settings: AppSettings) {
     } else {
       setStatus('IDLE');
     }
-    await refreshGps(true);
+    if (granted) await refreshGps(true);
     return granted;
   }, [rearDevice, refreshGps, requestPermission]);
 
@@ -87,24 +94,32 @@ export function useSidewalkCamera(settings: AppSettings) {
     Linking.openSettings().catch(() => undefined);
   }, []);
 
-  useEffect(() => {
-    if (!hasPermission) {
-      setStatus(permissionDeniedExplicitly ? 'PERMISSION_DENIED' : 'IDLE');
-    } else if (!rearDevice) {
-      setStatus('CAMERA_UNAVAILABLE');
-    }
-  }, [hasPermission, permissionDeniedExplicitly, rearDevice]);
-
   // Real-time frame capture loop delegating to active IAIDetectionEngine
   useEffect(() => {
-    if (!isDetecting || !hasPermission || !rearDevice) {
+    if (!isDetecting || isPaused || !hasPermission || !rearDevice) {
       return;
     }
 
     let cancelled = false;
     let busy = false;
+    let consecutiveFrameErrors = 0;
     let timer: ReturnType<typeof setInterval> | null = null;
     const active = getActiveAIDetectionEngine();
+
+    const stopAfterRepeatedErrors = (message: string) => {
+      consecutiveFrameErrors += 1;
+      if (consecutiveFrameErrors < 3 || cancelled) return;
+      setEngineError(message);
+      setEngineConnected(false);
+      setStatus('MODEL_LOAD_ERROR');
+      setDetections([]);
+      setIsPaused(false);
+      setIsDetecting(false);
+      const currentSettings = settingsRef.current;
+      const copy = getVoiceCopy(currentSettings.language);
+      const english = getVoiceCopy('en-IN');
+      void voiceAlertService.speakResponse(copy.detectionFailure, currentSettings, english.detectionFailure);
+    };
 
     const startLoop = async () => {
       try {
@@ -126,6 +141,12 @@ export function useSidewalkCamera(settings: AppSettings) {
         setEngineName(active.engineName);
         setEngineConnected(false);
         setStatus('MODEL_LOAD_ERROR');
+        setIsPaused(false);
+        setIsDetecting(false);
+        const currentSettings = settingsRef.current;
+        const copy = getVoiceCopy(currentSettings.language);
+        const english = getVoiceCopy('en-IN');
+        void voiceAlertService.speakResponse(copy.detectionFailure, currentSettings, english.detectionFailure);
         return;
       }
 
@@ -170,7 +191,7 @@ export function useSidewalkCamera(settings: AppSettings) {
 
           const outcome = await processCameraFrame(
             frameInput,
-            settings,
+            settingsRef.current,
             gpsRef.current
           );
           if (cancelled) {
@@ -179,14 +200,23 @@ export function useSidewalkCamera(settings: AppSettings) {
           setEngineName(outcome.engineName);
           setEngineConnected(outcome.engineConnected);
           setDetections(outcome.detections);
+          if (outcome.engineConnected) {
+            consecutiveFrameErrors = 0;
+            setEngineError(null);
+          } else {
+            setStatus('AI_DISCONNECTED');
+            stopAfterRepeatedErrors(active.lastError ?? 'The AI detection engine disconnected.');
+            return;
+          }
           if (outcome.primaryAlert) {
             setLatestDetection(outcome.primaryAlert);
             setStatus('OBSTACLE_DETECTED');
           } else {
             setStatus('SCANNING');
           }
-        } catch {
-          // Ignore transient frame capture errors while camera settles
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Camera frame processing failed.';
+          stopAfterRepeatedErrors(message);
         } finally {
           busy = false;
         }
@@ -201,29 +231,89 @@ export function useSidewalkCamera(settings: AppSettings) {
         clearInterval(timer);
       }
     };
-  }, [hasPermission, isDetecting, rearDevice, refreshGps, settings]);
+  }, [hasPermission, isDetecting, isPaused, rearDevice, refreshGps]);
 
-  const startDetection = useCallback(async () => {
+  const startDetection = useCallback(async (suppressAnnouncement = false): Promise<CameraActionResult> => {
+    if (isDetecting && !isPaused) return { ok: true };
+    if (!rearDevice) {
+      setStatus('CAMERA_UNAVAILABLE');
+      return { ok: false, reason: 'camera-unavailable' };
+    }
     if (!hasPermission) {
       const granted = await handleRequestPermission();
       if (!granted) {
-        return;
+        return { ok: false, reason: 'camera-permission' };
       }
     } else {
       await refreshGps(true);
     }
 
     setEngineError(null);
-    setIsDetecting(true);
-    await voiceAlertService.speakAnnouncement('Detection started.', settings);
-  }, [handleRequestPermission, hasPermission, refreshGps, settings]);
+    const active = getActiveAIDetectionEngine();
+    try {
+      await active.initialize();
+      if (!active.isConnected) throw new Error(active.lastError ?? 'AI detection model is unavailable.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'AI detection model is unavailable.';
+      setEngineError(message);
+      setEngineName(active.engineName);
+      setEngineConnected(false);
+      setStatus('MODEL_LOAD_ERROR');
+      return { ok: false, reason: 'model-unavailable' };
+    }
 
-  const stopDetection = useCallback(async () => {
+    setEngineName(active.engineName);
+    setEngineConnected(active.isConnected);
+    setIsPaused(false);
+    setIsDetecting(true);
+    setStatus('SCANNING');
+    if (!suppressAnnouncement) {
+      const copy = getVoiceCopy(settings.language);
+      const english = getVoiceCopy('en-IN');
+      await voiceAlertService.speakResponse(
+        copy.walkingStarted,
+        settings,
+        english.walkingStarted
+      );
+    }
+    return { ok: true };
+  }, [handleRequestPermission, hasPermission, isDetecting, isPaused, rearDevice, refreshGps, settings]);
+
+  const stopDetection = useCallback(async (suppressAnnouncement = false) => {
     setIsDetecting(false);
+    setIsPaused(false);
     setDetections([]);
     setStatus('IDLE');
     await voiceAlertService.stop();
-  }, []);
+    if (!suppressAnnouncement) {
+      const copy = getVoiceCopy(settings.language);
+      const english = getVoiceCopy('en-IN');
+      await voiceAlertService.speakResponse(copy.walkingStopped, settings, english.walkingStopped);
+    }
+  }, [settings]);
+
+  const pauseDetection = useCallback((suppressAnnouncement = false) => {
+    if (!isDetecting || isPaused) return;
+    setIsPaused(true);
+    setStatus('PAUSED');
+    if (!suppressAnnouncement) {
+      const copy = getVoiceCopy(settings.language);
+      const english = getVoiceCopy('en-IN');
+      void voiceAlertService.speakResponse(copy.detectionPaused, settings, english.detectionPaused);
+    }
+  }, [isDetecting, isPaused, settings]);
+
+  const resumeDetection = useCallback(async (suppressAnnouncement = false) => {
+    if (!isDetecting || !isPaused) return false;
+    setIsPaused(false);
+    setStatus('SCANNING');
+    if (!suppressAnnouncement) {
+      const copy = getVoiceCopy(settings.language);
+      const english = getVoiceCopy('en-IN');
+      await voiceAlertService.speakResponse(copy.detectionResumed, settings, english.detectionResumed);
+    }
+    return true;
+  }, [isDetecting, isPaused, settings]);
 
   /**
    * Explicitly triggered UI-testing helper that injects clearly tagged
@@ -244,14 +334,23 @@ export function useSidewalkCamera(settings: AppSettings) {
       setLatestDetection(item);
       setStatus('OBSTACLE_DETECTED');
       await appendDetectionHistory([item]);
+      const warning = localizeHazardWarning(item, settings.language);
+      const englishWarning = localizeHazardWarning(item, 'en-IN');
       await voiceAlertService.speakAlert(
-        `Mock test alert. ${item.warningMessage}`,
+        settings.language === 'ta-IN'
+          ? `சோதனை எச்சரிக்கை. ${warning}`
+          : `Mock test alert. ${warning}`,
         item.warningStatus,
         settings,
-        `mock:${item.id}`
+        `mock:${item.id}`,
+        `Mock test alert. ${englishWarning}`
       );
     }
   }, [mockCycleIndex, settings]);
+
+  const visibleStatus: DetectionEngineStatus = !hasPermission
+    ? permissionDeniedExplicitly ? 'PERMISSION_DENIED' : 'IDLE'
+    : !rearDevice ? 'CAMERA_UNAVAILABLE' : status;
 
   return {
     cameraRef,
@@ -259,7 +358,8 @@ export function useSidewalkCamera(settings: AppSettings) {
     hasPermission,
     permissionDeniedExplicitly,
     isDetecting,
-    status,
+    isPaused,
+    status: visibleStatus,
     detections,
     latestDetection,
     engineName,
@@ -271,6 +371,8 @@ export function useSidewalkCamera(settings: AppSettings) {
     openSystemSettings,
     startDetection,
     stopDetection,
+    pauseDetection,
+    resumeDetection,
     triggerMockUITest,
   };
 }

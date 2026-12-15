@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutChangeEvent,
   ScrollView,
@@ -18,6 +18,10 @@ import { useSidewalkCamera } from '../hooks/useSidewalkCamera';
 import { RootStackParamList } from '../navigation/types';
 import { Colors, Spacing, Typography } from '../theme/theme';
 import { DetectionEngineStatus } from '../types/detection';
+import { VoiceCompanionPanel } from '../components/VoiceCompanionPanel';
+import { useVoiceAssistant } from '../voice/VoiceAssistantContext';
+import { getVoiceCopy } from '../voice/locales';
+import { voiceAlertService } from '../services/ttsService';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveCamera'>;
 
@@ -25,6 +29,8 @@ function formatStatusLabel(status: DetectionEngineStatus): string {
   switch (status) {
     case 'SCANNING':
       return 'SCANNING SIDEWALK';
+    case 'PAUSED':
+      return 'DETECTION PAUSED';
     case 'OBSTACLE_DETECTED':
       return 'OBSTACLE DETECTED';
     case 'AI_DISCONNECTED':
@@ -48,6 +54,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
     hasPermission,
     permissionDeniedExplicitly,
     isDetecting,
+    isPaused,
     status,
     detections,
     latestDetection,
@@ -59,8 +66,43 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
     openSystemSettings,
     startDetection,
     stopDetection,
+    pauseDetection,
+    resumeDetection,
     triggerMockUITest,
   } = useSidewalkCamera(settings);
+
+  const { registerCameraControls, updateCameraSnapshot } = useVoiceAssistant();
+
+  useEffect(() => registerCameraControls({
+    start: startDetection,
+    stop: stopDetection,
+    pause: pauseDetection,
+    resume: resumeDetection,
+  }), [registerCameraControls, startDetection, stopDetection, pauseDetection, resumeDetection]);
+
+  useEffect(() => {
+    updateCameraSnapshot({
+      walking: isDetecting,
+      paused: isPaused,
+      engineConnected,
+      detections,
+      latestDetection,
+    });
+  }, [detections, engineConnected, isDetecting, isPaused, latestDetection, updateCameraSnapshot]);
+
+  const handleTouchStart = async () => {
+    const result = await startDetection();
+    if (!result.ok) {
+      const copy = getVoiceCopy(settings.language);
+      const english = getVoiceCopy('en-IN');
+      const key = result.reason === 'camera-permission'
+        ? 'cameraPermissionDenied'
+        : result.reason === 'camera-unavailable'
+          ? 'cameraUnavailable'
+          : 'modelUnavailable';
+      await voiceAlertService.speakResponse(copy[key], settings, english[key]);
+    }
+  };
 
   const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
 
@@ -77,6 +119,8 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
+        <VoiceCompanionPanel />
+
         {/* Status Banner */}
         <View
           accessible
@@ -94,7 +138,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
             name={
               status === 'OBSTACLE_DETECTED' || status === 'MODEL_LOAD_ERROR'
                 ? 'warning'
-                : isDetecting
+                : isDetecting && !isPaused
                   ? 'radio-button-on'
                   : 'shield-checkmark'
             }
@@ -174,7 +218,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
               ref={cameraRef}
               style={StyleSheet.absoluteFill}
               device={rearDevice}
-              isActive={true}
+              isActive={isDetecting && !isPaused}
               implementationMode="compatible"
             />
           )}
@@ -268,7 +312,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
             variant="primary"
             disabled={isDetecting}
             style={styles.controlHalf}
-            onPress={startDetection}
+            onPress={handleTouchStart}
           />
           <AccessibleButton
             large
@@ -280,6 +324,13 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
             onPress={stopDetection}
           />
         </View>
+        <AccessibleButton
+          title={isPaused ? 'Resume Detection' : 'Pause Detection'}
+          iconName={isPaused ? 'play' : 'pause'}
+          variant="outline"
+          disabled={!isDetecting}
+          onPress={() => isPaused ? resumeDetection() : pauseDetection()}
+        />
 
         {/* Explicit UI-Testing Mock Trigger */}
         <AccessibleButton
