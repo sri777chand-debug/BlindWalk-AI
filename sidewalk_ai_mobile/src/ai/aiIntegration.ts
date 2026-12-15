@@ -34,6 +34,10 @@ export interface RawAIDetectionInput {
   warningStatus?: WarningStatus;
   /** Optional precomputed warning message */
   warningMessage?: string;
+  /** Optional source frame width matching bbox coordinates (e.g. EXIF-decoded server image) */
+  frameWidth?: number;
+  /** Optional source frame height matching bbox coordinates */
+  frameHeight?: number;
 }
 
 /**
@@ -223,12 +227,20 @@ export function mapRawDetectionToHazard(
   frameHeight: number,
   isMockData = false
 ): HazardDetection {
-  const direction = raw.direction ?? computeHazardDirection(raw.bbox, frameWidth);
+  const resolvedWidth =
+    raw.frameWidth && Number.isFinite(raw.frameWidth) && raw.frameWidth > 0
+      ? raw.frameWidth
+      : frameWidth;
+  const resolvedHeight =
+    raw.frameHeight && Number.isFinite(raw.frameHeight) && raw.frameHeight > 0
+      ? raw.frameHeight
+      : frameHeight;
+  const direction = raw.direction ?? computeHazardDirection(raw.bbox, resolvedWidth);
   const built = buildHazardWarning(
     raw.objectName,
     raw.bbox,
-    frameWidth,
-    frameHeight,
+    resolvedWidth,
+    resolvedHeight,
     direction
   );
 
@@ -242,8 +254,8 @@ export function mapRawDetectionToHazard(
     proximity: raw.proximity ?? built.proximity,
     warningStatus: raw.warningStatus ?? built.warningStatus,
     warningMessage: raw.warningMessage ?? built.warningMessage,
-    frameWidth,
-    frameHeight,
+    frameWidth: resolvedWidth,
+    frameHeight: resolvedHeight,
     detectedAtIso: new Date().toISOString(),
     isMockData,
   };

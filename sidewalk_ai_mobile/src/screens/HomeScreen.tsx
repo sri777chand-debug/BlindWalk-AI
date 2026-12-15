@@ -15,6 +15,7 @@ import { BottomNavBar } from '../components/BottomNavBar';
 import { BurgundyGradient, FadeSlideIn } from '../components/BurgundySurface';
 import { useAppSettings } from '../context/SettingsContext';
 import { RootStackParamList } from '../navigation/types';
+import { VoiceCompanionPanel } from '../components/VoiceCompanionPanel';
 import { loadDetectionHistory } from '../services/storageService';
 import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
 import { HazardDetection } from '../types/detection';
@@ -31,13 +32,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     }, [])
   );
 
-  const quickActions: Array<{
+  const quickActions: {
     title: string;
     subtitle: string;
     icon: keyof typeof Ionicons.glyphMap;
     route: keyof RootStackParamList;
     hint: string;
-  }> = [
+  }[] = [
     {
       title: 'AI Detection',
       subtitle: 'Live obstacle scan',
@@ -146,6 +147,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               onPress={() => navigation.navigate('LiveCamera')}
             />
           </BurgundyGradient>
+        </FadeSlideIn>
+
+        <FadeSlideIn delay={35}>
+          <VoiceCompanionPanel />
         </FadeSlideIn>
 
         {/* Live Camera Preview Card */}

@@ -20,7 +20,15 @@ export async function loadSettings(): Promise<AppSettings> {
       return DEFAULT_APP_SETTINGS;
     }
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return { ...DEFAULT_APP_SETTINGS, ...parsed };
+    return {
+      ...DEFAULT_APP_SETTINGS,
+      ...parsed,
+      language: parsed.language === 'ta-IN' ? 'ta-IN' : 'en-IN',
+      emergencyContactPhone:
+        typeof parsed.emergencyContactPhone === 'string'
+          ? parsed.emergencyContactPhone
+          : '',
+    };
   } catch {
     return DEFAULT_APP_SETTINGS;
   }

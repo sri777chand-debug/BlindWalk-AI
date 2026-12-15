@@ -94,3 +94,7 @@ npx expo export --platform android
 
 See [docs/AI_INTEGRATION.md](docs/AI_INTEGRATION.md) for the `IAIDetectionEngine` contract and instructions to connect `sidewalk_ai/models/exported/sidewalk_yolo.onnx`.
 
+## Voice Companion
+
+The app includes hands-free English (India) and Tamil (India) voice commands for walking mode, live detection questions, location and registered nearby hazards, app navigation, speech settings, and confirmation-based emergency assistance. Enable it from Home or the Voice control in any screen header. Native speech recognition requires an Android development build; it is not available in Expo Go. See [docs/VOICE_COMPANION.md](docs/VOICE_COMPANION.md) for the Android build steps, privacy behavior, supported commands, and device test checklist.
+

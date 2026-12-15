@@ -23,21 +23,21 @@ import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
 import { AIInferenceMode, AppSettings } from '../types/detection';
 
 const VOLUME_OPTIONS = [0.25, 0.5, 0.75, 1.0] as const;
-const LANGUAGE_OPTIONS: Array<{ code: AppSettings['language']; label: string }> = [
-  { code: 'en-US', label: 'English (US)' },
+const LANGUAGE_OPTIONS: { code: AppSettings['language']; label: string }[] = [
   { code: 'en-IN', label: 'English (India)' },
   { code: 'ta-IN', label: 'Tamil (தமிழ்)' },
+  { code: 'en-US', label: 'English (US)' },
   { code: 'en-GB', label: 'English (UK)' },
   { code: 'hi-IN', label: 'Hindi' },
   { code: 'es-ES', label: 'Spanish' },
   { code: 'fr-FR', label: 'French' },
 ];
-const SPEECH_RATES: Array<{ value: AppSettings['speechRate']; label: string }> = [
+const SPEECH_RATES: { value: AppSettings['speechRate']; label: string }[] = [
   { value: 'slow', label: 'Slow' },
   { value: 'normal', label: 'Normal' },
   { value: 'fast', label: 'Fast' },
 ];
-const AI_MODES: Array<{ value: AIInferenceMode; label: string }> = [
+const AI_MODES: { value: AIInferenceMode; label: string }[] = [
   { value: 'auto', label: 'Auto' },
   { value: 'onnx', label: 'ONNX Mobile' },
   { value: 'backend', label: 'Flask Server' },
@@ -47,6 +47,8 @@ export const SettingsScreen: React.FC = () => {
   const { settings, fontScale, updateSettings } = useAppSettings();
   const [backendUrl, setBackendUrl] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [emergencyPhoneDraft, setEmergencyPhoneDraft] = useState<string | null>(null);
+  const emergencyPhone = emergencyPhoneDraft ?? settings.emergencyContactPhone;
 
   useEffect(() => {
     getBackendBaseUrl().then(setBackendUrl);
@@ -203,6 +205,41 @@ export const SettingsScreen: React.FC = () => {
             iconName="save"
             variant="secondary"
             onPress={handleSaveBackendUrl}
+          />
+        </View>
+
+        {/* Confirmation-based emergency contact */}
+        <View style={styles.card}>
+          <Text
+            style={[
+              styles.cardTitle,
+              { fontSize: Typography.sectionTitle * fontScale },
+            ]}
+          >
+            Emergency Contact
+          </Text>
+          <Text style={styles.cardDesc}>
+            Stored on this device. Voice calling requires spoken confirmation twice and opens the phone dialer for you to complete the call.
+          </Text>
+          <TextInput
+            accessibilityLabel="Emergency contact phone number"
+            value={emergencyPhone}
+            onChangeText={setEmergencyPhoneDraft}
+            placeholder="Enter a trusted contact number"
+            placeholderTextColor={Colors.textMuted}
+            keyboardType="phone-pad"
+            autoCorrect={false}
+            style={styles.urlInput}
+          />
+          <AccessibleButton
+            title="Save Emergency Contact"
+            iconName="call"
+            variant="secondary"
+            onPress={async () => {
+              await updateSettings({ emergencyContactPhone: emergencyPhone.trim() });
+              setEmergencyPhoneDraft(null);
+              setSavedNotice('Emergency contact saved on this device.');
+            }}
           />
         </View>
 
@@ -391,12 +428,13 @@ export const SettingsScreen: React.FC = () => {
           title="Test Voice Settings"
           iconName="volume-high"
           variant="primary"
-          onPress={() =>
-            voiceAlertService.speakAnnouncement(
-              'BlindWalk AI voice alerts are active.',
-              settings
-            )
-          }
+          onPress={() => voiceAlertService.speakResponse(
+            settings.language === 'ta-IN'
+              ? 'BlindWalk AI குரல் எச்சரிக்கைகள் செயல்பாட்டில் உள்ளன.'
+              : 'BlindWalk AI voice alerts are active.',
+            settings,
+            'BlindWalk AI voice alerts are active.'
+          )}
         />
       </ScrollView>
 

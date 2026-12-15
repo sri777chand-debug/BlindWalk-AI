@@ -14,7 +14,7 @@ interface BackendDetectResponse {
   count: number;
   frame_width: number;
   frame_height: number;
-  detections: Array<{
+  detections: {
     objectName: string;
     hazard_type: string;
     confidence: number;
@@ -23,7 +23,7 @@ interface BackendDetectResponse {
     proximity: 'NEAR' | 'MEDIUM' | 'FAR' | 'UNKNOWN';
     warningStatus: 'CRITICAL' | 'WARNING' | 'CAUTION' | 'CLEAR';
     warningMessage: string;
-  }>;
+  }[];
   error?: string;
 }
 
@@ -99,6 +99,15 @@ export class BackendYoloAIEngine implements IAIDetectionEngine {
       this.connected = true;
       this.lastError = null;
 
+      const resolvedWidth =
+        typeof data.frame_width === 'number' && data.frame_width > 0
+          ? data.frame_width
+          : undefined;
+      const resolvedHeight =
+        typeof data.frame_height === 'number' && data.frame_height > 0
+          ? data.frame_height
+          : undefined;
+
       return (data.detections ?? []).map((det) => ({
         objectName: det.objectName,
         hazardCategory: det.hazard_type,
@@ -108,6 +117,8 @@ export class BackendYoloAIEngine implements IAIDetectionEngine {
         proximity: det.proximity,
         warningStatus: det.warningStatus,
         warningMessage: det.warningMessage,
+        frameWidth: resolvedWidth,
+        frameHeight: resolvedHeight,
       }));
     } catch (err) {
       this.lastError =

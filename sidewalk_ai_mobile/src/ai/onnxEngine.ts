@@ -19,7 +19,6 @@ import {
 // Static asset requires so Metro bundles both weights and label metadata
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ONNX_MODEL_ASSET = require('../../assets/models/sidewalk_yolo.onnx');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const CLASS_LABELS_JSON = require('../../assets/models/labels.json') as Record<
   string,
   string
@@ -72,7 +71,7 @@ export class OnnxMobileAIEngine implements IAIDetectionEngine {
     if (!this.session) {
       return [];
     }
-    if (!frame.rawBytes || frame.pixelFormat === 'jpeg') {
+    if (!frame.rawBytes || frame.pixelFormat === 'jpeg' || frame.pixelFormat === 'yuv_420_888') {
       return [];
     }
 
@@ -83,7 +82,7 @@ export class OnnxMobileAIEngine implements IAIDetectionEngine {
       frame.rawBytes,
       YOLO_INPUT_SIZE,
       YOLO_INPUT_SIZE,
-      frame.pixelFormat === 'rgba' ? 'rgba' : 'rgb'
+      frame.pixelFormat
     );
 
     const inputTensor = new Tensor('float32', floatData, [

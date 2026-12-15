@@ -10,6 +10,8 @@ This workspace integrates all three modules into one end-to-end Android accessib
 
 ## Architecture & Data Flow
 
+The mobile Voice Companion listens only while enabled and the app is foregrounded. It uses native speech recognition in the Android development build, shares the existing camera/AI, GPS, and backend services, and pauses recognition while TTS alerts or responses play. See [`sidewalk_ai_mobile/docs/VOICE_COMPANION.md`](sidewalk_ai_mobile/docs/VOICE_COMPANION.md) for commands, safety behavior, and device setup.
+
 ```text
 Android Rear Camera (react-native-vision-camera v5)
    │

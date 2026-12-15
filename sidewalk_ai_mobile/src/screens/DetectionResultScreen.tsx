@@ -12,6 +12,7 @@ import { reportHazardToBackend } from '../services/backendApiService';
 import { getCurrentGpsCoordinates } from '../services/locationService';
 import { voiceAlertService } from '../services/ttsService';
 import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
+import { localizeHazardWarning } from '../voice/locales';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DetectionResult'>;
 
@@ -188,9 +189,11 @@ export const DetectionResultScreen: React.FC<Props> = ({
           title="Repeat Voice Warning"
           iconName="volume-high"
           variant="primary"
-          onPress={() =>
-            voiceAlertService.speakAnnouncement(detection.warningMessage, settings)
-          }
+          onPress={() => voiceAlertService.speakResponse(
+            localizeHazardWarning(detection, settings.language),
+            settings,
+            localizeHazardWarning(detection, 'en-IN')
+          )}
         />
 
         <AccessibleButton

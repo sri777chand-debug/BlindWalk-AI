@@ -7,11 +7,6 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#061325",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#061325"
-    },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -25,6 +20,7 @@
         "android.permission.CAMERA",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO",
         "android.permission.INTERNET"
       ],
       "adaptiveIcon": {
@@ -44,7 +40,27 @@
         {
           "locationWhenInUsePermission": "Sidewalk AI uses your GPS location to tag reported hazards and find nearby sidewalk obstacles."
         }
-      ]
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#061325"
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Sidewalk AI uses the microphone while the app is open to recognize spoken commands.",
+          "speechRecognitionPermission": "Sidewalk AI uses speech recognition while the app is open to understand spoken commands.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      "expo-font",
+      "expo-status-bar"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

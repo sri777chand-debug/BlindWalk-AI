@@ -1,9 +1,9 @@
 /**
  * Camera frame processing pipeline separated from React Native UI components.
  *
- * Bridges:
- *  CameraFrameInput -> IAIDetectionEngine -> HazardDetection[]
- *  -> Android TTS (expo-speech) -> GPS + Flask SQLite Backend -> AsyncStorage History
+ * Bridges CameraFrameInput -> IAIDetectionEngine -> HazardDetection[] and
+ * sends primary hazard reports to GPS, the Flask backend, and history. The
+ * camera hook evaluates directional guidance and routes it through TTS.
  */
 
 import {
@@ -17,14 +17,18 @@ import {
 } from '../types/detection';
 import { GpsCoordinates, reportHazardToBackend } from './backendApiService';
 import { appendDetectionHistory } from './storageService';
-import { voiceAlertService } from './ttsService';
 
 export interface FrameAnalysisOutcome {
   engineConnected: boolean;
   engineName: string;
+  frameWidth: number;
+  frameHeight: number;
   detections: HazardDetection[];
   primaryAlert: HazardDetection | null;
 }
+
+const isDevLoggingEnabled = (): boolean =>
+  (globalThis as { __DEV__?: boolean }).__DEV__ === true;
 
 const STATUS_PRIORITY: Record<HazardDetection['warningStatus'], number> = {
   CRITICAL: 1,
@@ -48,6 +52,8 @@ export async function processCameraFrame(
     return {
       engineConnected: false,
       engineName: engine.engineName,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
       detections: [],
       primaryAlert: null,
     };
@@ -63,6 +69,23 @@ export async function processCameraFrame(
     return item;
   });
 
+  const resolvedFrameWidth = mapped[0]?.frameWidth ?? frame.width;
+  const resolvedFrameHeight = mapped[0]?.frameHeight ?? frame.height;
+
+  if (isDevLoggingEnabled() && mapped.length > 0) {
+    console.debug('[BlindWalk][YOLO]', {
+      engine: engine.engineName,
+      imageDimensions: { width: resolvedFrameWidth, height: resolvedFrameHeight },
+      detections: mapped.map((item) => ({
+        class: item.objectName,
+        confidence: Number(item.confidence.toFixed(3)),
+        bbox: item.bbox,
+        spatialZone: item.direction,
+        proximity: item.proximity,
+      })),
+    });
+  }
+
   mapped.sort(
     (a, b) =>
       STATUS_PRIORITY[a.warningStatus] - STATUS_PRIORITY[b.warningStatus] ||
@@ -71,13 +94,6 @@ export async function processCameraFrame(
 
   const primaryAlert = mapped[0] ?? null;
   if (primaryAlert) {
-    await voiceAlertService.speakAlert(
-      primaryAlert.warningMessage,
-      primaryAlert.warningStatus,
-      settings,
-      `${primaryAlert.objectName}:${primaryAlert.direction}:${primaryAlert.warningStatus}`
-    );
-
     if (settings.autoReportToBackend) {
       if (gps) {
         const key = `${primaryAlert.hazardCategory}:${primaryAlert.direction}`;
@@ -107,6 +123,8 @@ export async function processCameraFrame(
   return {
     engineConnected: true,
     engineName: engine.engineName,
+    frameWidth: resolvedFrameWidth,
+    frameHeight: resolvedFrameHeight,
     detections: mapped,
     primaryAlert,
   };

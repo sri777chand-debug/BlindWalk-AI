@@ -11,6 +11,8 @@ import { SettingsScreen } from '../screens/SettingsScreen';
 import { VoiceAssistantScreen } from '../screens/VoiceAssistantScreen';
 import { Colors } from '../theme/theme';
 import { RootStackParamList } from './types';
+import { voiceNavigationRef } from './voiceNavigation';
+import { VoiceHeaderButton } from '../components/VoiceHeaderButton';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -18,7 +20,7 @@ export const AppNavigator: React.FC = () => {
   const { settings } = useAppSettings();
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={voiceNavigationRef}>
       <Stack.Navigator
         initialRouteName="Home"
         screenOptions={{
@@ -28,6 +30,7 @@ export const AppNavigator: React.FC = () => {
           headerShadowVisible: false,
           contentStyle: { backgroundColor: Colors.background },
           animation: settings.reducedMotion ? 'none' : 'fade',
+          headerRight: () => <VoiceHeaderButton />,
         }}
       >
         <Stack.Screen

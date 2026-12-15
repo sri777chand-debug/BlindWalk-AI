@@ -2,6 +2,8 @@
  * Core TypeScript domain types for Sidewalk AI – Smart Accessibility Assistant.
  */
 
+import type { VoiceLanguage } from '../voice/VoiceLanguage';
+
 export type HazardDirection = 'LEFT' | 'CENTRE' | 'RIGHT';
 
 export type WarningStatus = 'CRITICAL' | 'WARNING' | 'CAUTION' | 'CLEAR';
@@ -12,6 +14,7 @@ export type AIInferenceMode = 'auto' | 'onnx' | 'backend';
 
 export type DetectionEngineStatus =
   | 'IDLE'
+  | 'PAUSED'
   | 'SCANNING'
   | 'OBSTACLE_DETECTED'
   | 'AI_DISCONNECTED'
@@ -28,7 +31,19 @@ export interface CameraFrameInput {
   /** Frame height in pixels */
   height: number;
   /** Pixel format emitted by camera or preprocessor */
-  pixelFormat: 'rgb' | 'rgba' | 'yuv_420_888' | 'jpeg';
+  pixelFormat:
+    | 'rgb'
+    | 'rgba'
+    | 'bgra'
+    | 'bgr'
+    | 'argb'
+    | 'abgr'
+    | 'rgbx'
+    | 'bgrx'
+    | 'xrgb'
+    | 'xbgr'
+    | 'yuv_420_888'
+    | 'jpeg';
   /** Capture timestamp in epoch milliseconds */
   timestampMs: number;
   /** Clockwise camera sensor orientation in degrees */
@@ -72,10 +87,18 @@ export interface HazardDetection {
   isMockData: boolean;
 }
 
+export type AppLanguage =
+  | VoiceLanguage
+  | 'en-US'
+  | 'en-GB'
+  | 'es-ES'
+  | 'hi-IN'
+  | 'fr-FR';
+
 export interface AppSettings {
   voiceAlertsEnabled: boolean;
   alertVolume: number; // 0.0 to 1.0
-  language: 'en-US' | 'en-GB' | 'en-IN' | 'ta-IN' | 'es-ES' | 'hi-IN' | 'fr-FR';
+  language: AppLanguage;
   speechRate: 'slow' | 'normal' | 'fast';
   highContrastBorders: boolean;
   largeTextMode: boolean;
@@ -83,12 +106,13 @@ export interface AppSettings {
   reducedMotion?: boolean;
   aiInferenceMode: AIInferenceMode;
   autoReportToBackend: boolean;
+  emergencyContactPhone: string;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   voiceAlertsEnabled: true,
   alertVolume: 1.0,
-  language: 'en-US',
+  language: 'en-IN',
   speechRate: 'normal',
   highContrastBorders: true,
   largeTextMode: false,
@@ -96,4 +120,5 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   reducedMotion: false,
   aiInferenceMode: 'auto',
   autoReportToBackend: true,
+  emergencyContactPhone: '',
 };
