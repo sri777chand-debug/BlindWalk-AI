@@ -22,7 +22,7 @@ import { Colors, Spacing, Typography } from '../theme/theme';
 import { DetectionEngineStatus } from '../types/detection';
 import { VoiceCompanionPanel } from '../components/VoiceCompanionPanel';
 import { useVoiceAssistant } from '../voice/VoiceAssistantContext';
-import { getVoiceCopy } from '../voice/locales';
+import { getDirectionalGuidanceCopy, getVoiceCopy } from '../voice/locales';
 import { voiceAlertService } from '../services/ttsService';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveCamera'>;
@@ -66,6 +66,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
     status,
     detections,
     latestDetection,
+    guidance,
     engineName,
     engineConnected,
     engineError,
@@ -105,8 +106,9 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
       engineConnected,
       detections,
       latestDetection,
+      guidance,
     });
-  }, [detections, engineConnected, isDetecting, isPaused, latestDetection, updateCameraSnapshot]);
+  }, [detections, engineConnected, guidance, isDetecting, isPaused, latestDetection, updateCameraSnapshot]);
 
   const handleTouchStart = async () => {
     const result = await startDetection();
@@ -130,6 +132,19 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const activeDirection = latestDetection?.direction ?? null;
+  const guidanceMessage = guidance.navigationStatus === 'DETECTION_INACTIVE'
+    ? 'Start detection to assess the camera view.'
+    : getDirectionalGuidanceCopy(guidance, settings.language);
+  const guidanceStatusLabel: Record<typeof guidance.navigationStatus, string> = {
+    DETECTION_INACTIVE: 'Detection inactive',
+    ASSESSING_VISUAL_EVIDENCE: 'Assessing camera evidence',
+    CONTINUE_CAREFULLY: 'No obstacles in camera view • Continue carefully',
+    MOVE_LEFT_ONLY_IF_SAFE: 'Move left only if you can confirm it is safe',
+    MOVE_RIGHT_ONLY_IF_SAFE: 'Move right only if you can confirm it is safe',
+    STOP_PATH_BLOCKED: 'Stop • The path may be blocked',
+    STOP_IMMEDIATELY: 'Danger • Stop immediately',
+    STOP_DIRECTION_UNCLEAR: 'Stop • A direction cannot be determined',
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
@@ -288,7 +303,44 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
           >
             Obstacle Direction
           </Text>
-          <DirectionIndicator activeDirection={activeDirection} />
+          <DirectionIndicator activeDirection={activeDirection} zones={guidance.zones} />
+          <Text style={styles.obstacleMeta}>
+            Green means no obstacle was detected in that camera zone; it does not confirm a clear walking path.
+          </Text>
+          <View style={styles.zoneDetails}>
+            {(['LEFT', 'CENTRE', 'RIGHT'] as const).map((zone) => {
+              const item = guidance.zones[zone];
+              const objectSummary = item.objects.length
+                ? item.objects.map((object) =>
+                  `${object.objectName.replace(/_/g, ' ')} (${Math.round(object.confidence * 100)}% confidence, ${Math.round(object.bboxAreaRatio * 100)}% of image, ${object.proximity.toLowerCase()} image-size estimate)`
+                ).join(', ')
+                : 'No detections in camera zone';
+              return (
+                <Text key={zone} style={styles.obstacleMeta}>
+                  {zone}: {objectSummary} • Image occupancy {Math.round(item.occupancyRatio * 100)}%
+                </Text>
+              );
+            })}
+          </View>
+          <View
+            accessible
+            accessibilityRole="text"
+            style={guidance.kind === 'DANGER_STOP' || guidance.kind === 'PATH_BLOCKED' || guidance.kind === 'CENTRE_BLOCKED' || guidance.kind === 'CRITICAL_HAZARD_STOP'
+              ? styles.guidanceCritical
+              : guidance.kind === 'MOVE_LEFT_IF_SAFE' || guidance.kind === 'MOVE_RIGHT_IF_SAFE' || guidance.kind === 'UNCERTAIN_STOP'
+                ? styles.guidanceWarning
+                : styles.guidanceNormal}
+          >
+            <Text style={styles.guidanceStatus}>
+              Navigation status: {guidanceStatusLabel[guidance.navigationStatus]}
+            </Text>
+            <Text style={styles.guidanceStatus}>
+              Recommended direction: {guidance.recommendation
+                ? `${guidance.recommendation} (only if confirmed safe)`
+                : 'None'}
+            </Text>
+            <Text style={styles.guidanceMessage}>{guidanceMessage}</Text>
+          </View>
         </View>
 
         {/* Latest Obstacle Info Card */}
@@ -522,6 +574,43 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 15,
     fontWeight: '600',
+  },
+  zoneDetails: {
+    gap: 3,
+  },
+  guidanceNormal: {
+    backgroundColor: Colors.surfaceElevated,
+    borderColor: Colors.surfaceBorder,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  guidanceWarning: {
+    backgroundColor: Colors.warningBg,
+    borderColor: Colors.warningBorder,
+    borderWidth: 2,
+    borderRadius: 10,
+    padding: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  guidanceCritical: {
+    backgroundColor: Colors.criticalBg,
+    borderColor: Colors.criticalBorder,
+    borderWidth: 2,
+    borderRadius: 10,
+    padding: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  guidanceStatus: {
+    color: Colors.textPrimary,
+    fontWeight: '800',
+    fontSize: Typography.body,
+  },
+  guidanceMessage: {
+    color: Colors.textSecondary,
+    fontSize: Typography.body,
+    lineHeight: 22,
   },
   obstacleMessage: {
     color: Colors.warningBorder,

@@ -11,6 +11,11 @@ import {
   useCameraPermission,
 } from 'react-native-vision-camera';
 import { getActiveAIDetectionEngine } from '../ai/aiIntegration';
+import {
+  createInactiveGuidance,
+  DirectionalDecisionEngine,
+  GuidanceAnnouncementGate,
+} from '../ai/directionalDecisionEngine';
 import { createMockHazardDetectionsForUITest } from '../ai/mockTestFixtures';
 import { YOLO_INPUT_SIZE } from '../ai/yoloPostprocess';
 import { GpsCoordinates } from '../services/backendApiService';
@@ -18,7 +23,11 @@ import { processCameraFrame } from '../services/cameraService';
 import { getCurrentGpsCoordinates } from '../services/locationService';
 import { appendDetectionHistory } from '../services/storageService';
 import { voiceAlertService } from '../services/ttsService';
-import { getVoiceCopy, localizeHazardWarning } from '../voice/locales';
+import {
+  getDirectionalGuidanceCopy,
+  getVoiceCopy,
+  localizeHazardWarning,
+} from '../voice/locales';
 import { CameraActionResult } from '../voice/VoiceAssistantContext';
 import {
   AppSettings,
@@ -57,6 +66,11 @@ export function useSidewalkCamera(settings: AppSettings) {
     'GPS: Waiting for permission'
   );
   const [mockCycleIndex, setMockCycleIndex] = useState(0);
+  const [guidance, setGuidance] = useState(createInactiveGuidance);
+
+  const directionalEngineRef = useRef(new DirectionalDecisionEngine());
+  const announcementGateRef = useRef(new GuidanceAnnouncementGate());
+  const pendingGuidanceKeysRef = useRef(new Set<string>());
 
   const gpsRef = useRef<GpsCoordinates | null>(null);
   const lastGpsReadRef = useRef<number>(0);
@@ -113,6 +127,10 @@ export function useSidewalkCamera(settings: AppSettings) {
       setEngineConnected(false);
       setStatus('MODEL_LOAD_ERROR');
       setDetections([]);
+      setLatestDetection(null);
+      directionalEngineRef.current.reset();
+      announcementGateRef.current.reset();
+      setGuidance(createInactiveGuidance());
       setIsPaused(false);
       setIsDetecting(false);
       const currentSettings = settingsRef.current;
@@ -200,6 +218,38 @@ export function useSidewalkCamera(settings: AppSettings) {
           setEngineName(outcome.engineName);
           setEngineConnected(outcome.engineConnected);
           setDetections(outcome.detections);
+          setLatestDetection(outcome.primaryAlert);
+          const nextGuidance = directionalEngineRef.current.update(
+            outcome.detections,
+            snapshot.width,
+            snapshot.height,
+            outcome.engineConnected
+          );
+          setGuidance(nextGuidance);
+          if (announcementGateRef.current.shouldAnnounce(
+            nextGuidance,
+            voiceAlertService.isSpeechEnabled,
+            settingsRef.current.voiceAlertsEnabled
+          ) && nextGuidance.priority) {
+            const currentSettings = settingsRef.current;
+            const message = getDirectionalGuidanceCopy(nextGuidance, currentSettings.language);
+            const englishMessage = getDirectionalGuidanceCopy(nextGuidance, 'en-IN');
+            const announcementKey = nextGuidance.announcementKey;
+            if (announcementKey && !pendingGuidanceKeysRef.current.has(announcementKey)) {
+              pendingGuidanceKeysRef.current.add(announcementKey);
+              void voiceAlertService.speakAlert(
+                message,
+                nextGuidance.priority,
+                currentSettings,
+                announcementKey,
+                englishMessage
+              ).then((spoken) => {
+                if (spoken) announcementGateRef.current.markAnnounced(nextGuidance);
+              }).finally(() => {
+                pendingGuidanceKeysRef.current.delete(announcementKey);
+              });
+            }
+          }
           if (outcome.engineConnected) {
             consecutiveFrameErrors = 0;
             setEngineError(null);
@@ -209,7 +259,6 @@ export function useSidewalkCamera(settings: AppSettings) {
             return;
           }
           if (outcome.primaryAlert) {
-            setLatestDetection(outcome.primaryAlert);
             setStatus('OBSTACLE_DETECTED');
           } else {
             setStatus('SCANNING');
@@ -249,6 +298,9 @@ export function useSidewalkCamera(settings: AppSettings) {
     }
 
     setEngineError(null);
+    directionalEngineRef.current.reset();
+    announcementGateRef.current.reset();
+    setGuidance(createInactiveGuidance());
     const active = getActiveAIDetectionEngine();
     try {
       await active.initialize();
@@ -283,6 +335,10 @@ export function useSidewalkCamera(settings: AppSettings) {
     setIsDetecting(false);
     setIsPaused(false);
     setDetections([]);
+    setLatestDetection(null);
+    directionalEngineRef.current.reset();
+    announcementGateRef.current.reset();
+    setGuidance(createInactiveGuidance());
     setStatus('IDLE');
     await voiceAlertService.stop();
     if (!suppressAnnouncement) {
@@ -296,6 +352,9 @@ export function useSidewalkCamera(settings: AppSettings) {
     if (!isDetecting || isPaused) return;
     setIsPaused(true);
     setStatus('PAUSED');
+    directionalEngineRef.current.reset();
+    announcementGateRef.current.reset();
+    setGuidance(createInactiveGuidance());
     if (!suppressAnnouncement) {
       const copy = getVoiceCopy(settings.language);
       const english = getVoiceCopy('en-IN');
@@ -324,6 +383,15 @@ export function useSidewalkCamera(settings: AppSettings) {
     const mocks = createMockHazardDetectionsForUITest(mockCycleIndex);
     setMockCycleIndex((prev) => prev + 1);
     setDetections(mocks);
+    if (mocks[0]) {
+      directionalEngineRef.current.reset();
+      setGuidance(directionalEngineRef.current.update(
+        mocks,
+        mocks[0].frameWidth,
+        mocks[0].frameHeight,
+        true
+      ));
+    }
     if (mocks[0]) {
       const item: HazardDetection = {
         ...mocks[0],
@@ -362,6 +430,7 @@ export function useSidewalkCamera(settings: AppSettings) {
     status: visibleStatus,
     detections,
     latestDetection,
+    guidance,
     engineName,
     engineConnected,
     engineError,

@@ -1,9 +1,9 @@
 /**
  * Camera frame processing pipeline separated from React Native UI components.
  *
- * Bridges:
- *  CameraFrameInput -> IAIDetectionEngine -> HazardDetection[]
- *  -> Android TTS (expo-speech) -> GPS + Flask SQLite Backend -> AsyncStorage History
+ * Bridges CameraFrameInput -> IAIDetectionEngine -> HazardDetection[] and
+ * sends primary hazard reports to GPS, the Flask backend, and history. The
+ * camera hook evaluates directional guidance and routes it through TTS.
  */
 
 import {
@@ -17,8 +17,6 @@ import {
 } from '../types/detection';
 import { GpsCoordinates, reportHazardToBackend } from './backendApiService';
 import { appendDetectionHistory } from './storageService';
-import { voiceAlertService } from './ttsService';
-import { localizeHazardWarning } from '../voice/locales';
 
 export interface FrameAnalysisOutcome {
   engineConnected: boolean;
@@ -72,16 +70,6 @@ export async function processCameraFrame(
 
   const primaryAlert = mapped[0] ?? null;
   if (primaryAlert) {
-    const spokenWarning = localizeHazardWarning(primaryAlert, settings.language);
-    const englishFallback = localizeHazardWarning(primaryAlert, 'en-IN');
-    void voiceAlertService.speakAlert(
-      spokenWarning,
-      primaryAlert.warningStatus,
-      settings,
-      `${primaryAlert.objectName}:${primaryAlert.direction}:${primaryAlert.warningStatus}`,
-      englishFallback
-    );
-
     if (settings.autoReportToBackend) {
       if (gps) {
         const key = `${primaryAlert.hazardCategory}:${primaryAlert.direction}`;

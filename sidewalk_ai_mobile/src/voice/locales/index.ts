@@ -1,4 +1,5 @@
 import type { HazardDetection } from '../../types/detection';
+import type { DirectionalGuidance } from '../../ai/directionalDecisionEngine';
 import type { VoiceLanguage } from '../VoiceLanguage';
 import { enIN } from './en-IN';
 import { taIN } from './ta-IN';
@@ -12,6 +13,30 @@ export type VoiceCopy = typeof enIN;
 
 export function getVoiceCopy(language: VoiceLanguage): VoiceCopy {
   return voiceLocales[language] as VoiceCopy;
+}
+
+export function getDirectionalGuidanceCopy(
+  guidance: DirectionalGuidance,
+  language: VoiceLanguage
+): string {
+  const copy = getVoiceCopy(language);
+  if (guidance.kind === 'CRITICAL_HAZARD_STOP' && guidance.criticalHazardZone) {
+    const zone = guidance.criticalHazardZone;
+    const side = language === 'ta-IN'
+      ? zone === 'LEFT' ? 'இடது' : 'வலது'
+      : zone === 'LEFT' ? 'left side' : 'right side';
+    const name = guidance.zones[zone].objects[0]?.objectName
+      ? localizeObjectName(guidance.zones[zone].objects[0].objectName, language)
+      : language === 'ta-IN' ? 'தடை' : 'hazard';
+    return copy.criticalHazardOnSide(name, side);
+  }
+  if (guidance.kind === 'MOVE_RIGHT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
+    return copy.obstacleOnLeftMoveRight;
+  }
+  if (guidance.kind === 'MOVE_LEFT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
+    return copy.obstacleOnRightMoveLeft;
+  }
+  return copy.directionalGuidance[guidance.messageKey];
 }
 
 const TAMIL_OBJECT_NAMES: Record<string, string> = {

@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { HazardDetection } from '../types/detection';
+import type { DirectionalGuidance } from '../ai/directionalDecisionEngine';
 
 export type VoiceAssistantPhase =
   | 'IDLE'
@@ -28,6 +29,7 @@ export interface VoiceCameraSnapshot {
   engineConnected: boolean;
   detections: HazardDetection[];
   latestDetection: HazardDetection | null;
+  guidance: DirectionalGuidance;
 }
 
 interface VoiceAssistantContextValue {

@@ -13,6 +13,7 @@
   "include": [
     "src/types/detection.ts",
     "src/ai/aiIntegration.ts",
+    "src/ai/directionalDecisionEngine.ts",
     "src/ai/yoloPostprocess.ts",
     "src/ai/mockTestFixtures.ts",
     "src/voice/VoiceLanguage.ts",
@@ -21,6 +22,7 @@
     "src/voice/locales/ta-IN.ts",
     "src/voice/locales/index.ts",
     "tests/aiIntegration.test.ts",
+    "tests/directionalDecisionEngine.test.ts",
     "tests/voiceCommandProcessor.test.ts"
   ]
 }

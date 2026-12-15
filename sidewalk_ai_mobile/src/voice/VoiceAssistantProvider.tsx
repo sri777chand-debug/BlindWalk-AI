@@ -20,12 +20,14 @@ import {
 import { getCurrentGpsCoordinates } from '../services/locationService';
 import { voiceAlertService } from '../services/ttsService';
 import { AppSettings, HazardDetection } from '../types/detection';
+import { createInactiveGuidance } from '../ai/directionalDecisionEngine';
 import {
   classifyVoiceCommand,
   EmergencyStage,
   VoiceIntent,
 } from './VoiceCommandProcessor';
 import {
+  getDirectionalGuidanceCopy,
   getVoiceCopy,
   localizeHazardWarning,
   localizeObjectName,
@@ -48,6 +50,7 @@ const INITIAL_CAMERA_SNAPSHOT: VoiceCameraSnapshot = {
   engineConnected: false,
   detections: [],
   latestDetection: null,
+  guidance: createInactiveGuidance(),
 };
 
 export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }) => {
@@ -416,9 +419,21 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
           return;
         }
         const direction = intent.type === 'askLeft' ? 'LEFT' : intent.type === 'askRight' ? 'RIGHT' : 'CENTRE';
+        if (intent.type === 'askAhead') {
+          await say(
+            getDirectionalGuidanceCopy(snapshot.guidance, language),
+            getDirectionalGuidanceCopy(snapshot.guidance, 'en-IN')
+          );
+          return;
+        }
+        const spatialObjects = snapshot.guidance.zones[direction].objects;
+        const objects = spatialObjects.length > 0
+          ? spatialObjects.map((item) => item.objectName)
+          : snapshot.detections
+            .filter((item) => item.direction === direction)
+            .map((item) => item.objectName);
         const directionEn = direction === 'LEFT' ? 'on your left' : direction === 'RIGHT' ? 'on your right' : 'ahead';
         const directionTa = direction === 'LEFT' ? 'உங்கள் இடது பக்கத்தில்' : direction === 'RIGHT' ? 'உங்கள் வலது பக்கத்தில்' : 'உங்களுக்கு முன்னால்';
-        const objects = snapshot.detections.filter((item) => item.direction === direction);
         if (objects.length === 0) {
           await say(
             copy.noObjectsInDirection(language === 'ta-IN' ? directionTa : directionEn),
@@ -426,8 +441,8 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
           );
           return;
         }
-        const names = [...new Set(objects.map((item) => localizeObjectName(item.objectName, language)))].join(', ');
-        const englishNames = [...new Set(objects.map((item) => localizeObjectName(item.objectName, 'en-IN')))].join(', ');
+        const names = [...new Set(objects.map((name) => localizeObjectName(name, language)))].join(', ');
+        const englishNames = [...new Set(objects.map((name) => localizeObjectName(name, 'en-IN')))].join(', ');
         await say(
           copy.objectsInDirection(language === 'ta-IN' ? directionTa : directionEn, names),
           english.objectsInDirection(directionEn, englishNames)

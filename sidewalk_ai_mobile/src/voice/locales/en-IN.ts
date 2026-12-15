@@ -32,6 +32,21 @@ export const enIN = {
     'Detection is paused. Say resume detection before asking about live detections.',
   noObjectsDetected:
     'No objects are detected in the current camera view. This does not mean the path is clear.',
+  directionalGuidance: {
+    ASSESSING: 'I am assessing the camera view. Stop until there is enough visual evidence.',
+    NO_OBSTACLES: 'No obstacles are detected in the camera view. Continue carefully; the camera cannot confirm the walking path is clear.',
+    MOVE_LEFT_IF_SAFE: 'The centre appears obstructed. The left side appears clearer in the camera view. Move left only if you can confirm it is safe from your surroundings.',
+    MOVE_RIGHT_IF_SAFE: 'The centre appears obstructed. The right side appears clearer in the camera view. Move right only if you can confirm it is safe from your surroundings.',
+    CRITICAL_HAZARD_STOP: 'A critical hazard is detected in the camera view. Stop immediately while I assess the surrounding zones.',
+    CENTRE_BLOCKED: 'An obstacle is detected in the centre. I cannot identify a clearly preferable direction from the camera view. Stop.',
+    PATH_BLOCKED: 'Obstacles are detected on both sides. The camera view suggests the path may be blocked. Stop walking.',
+    DANGER_STOP: 'Danger. Obstacles are detected across the camera view. Stop immediately.',
+    UNCERTAIN_STOP: 'Unable to determine a safe direction from the camera view. Please stop.',
+  },
+  obstacleOnLeftMoveRight: 'An obstacle is detected on your left. The right side appears clearer in the camera view. Move right only if you can confirm it is safe from your surroundings.',
+  obstacleOnRightMoveLeft: 'An obstacle is detected on your right. The left side appears clearer in the camera view. Move left only if you can confirm it is safe from your surroundings.',
+  criticalHazardOnSide: (objectName: string, side: string) =>
+    `Critical ${objectName} detected on your ${side}. Stop immediately while I assess the surrounding camera zones.`,
   noObjectsInDirection: (direction: string) =>
     `No objects are detected ${direction} in the current camera view. This does not mean the path is clear.`,
   objectsInDirection: (direction: string, objects: string) =>
