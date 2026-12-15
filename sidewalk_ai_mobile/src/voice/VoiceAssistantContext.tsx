@@ -33,14 +33,14 @@ export interface VoiceCameraSnapshot {
 interface VoiceAssistantContextValue {
   phase: VoiceAssistantPhase;
   isEnabled: boolean;
+  isSpeechEnabled: boolean;
   microphonePermission: MicrophonePermissionState;
   errorMessage: string | null;
   lastTranscript: string;
   walkingModeActive: boolean;
   detectionPaused: boolean;
   enableVoiceAssistant: () => Promise<boolean>;
-  disableVoiceAssistant: () => Promise<void>;
-  toggleVoiceAssistant: () => Promise<void>;
+  toggleSpeechOutput: () => void;
   registerCameraControls: (controls: VoiceCameraControls) => () => void;
   updateCameraSnapshot: (snapshot: VoiceCameraSnapshot) => void;
 }

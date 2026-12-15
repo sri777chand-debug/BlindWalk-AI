@@ -52,8 +52,8 @@
       [
         "expo-speech-recognition",
         {
-          "microphonePermission": "Sidewalk AI uses the microphone only while Voice Companion is enabled to recognize spoken commands.",
-          "speechRecognitionPermission": "Sidewalk AI uses speech recognition while Voice Companion is enabled to understand spoken commands.",
+          "microphonePermission": "Sidewalk AI uses the microphone while the app is open to recognize spoken commands.",
+          "speechRecognitionPermission": "Sidewalk AI uses speech recognition while the app is open to understand spoken commands.",
           "androidSpeechServicePackages": [
             "com.google.android.googlequicksearchbox"
           ]

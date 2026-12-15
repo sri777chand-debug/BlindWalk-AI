@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AppState,
   LayoutChangeEvent,
   ScrollView,
   StyleSheet,
@@ -7,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Camera } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +50,12 @@ function formatStatusLabel(status: DetectionEngineStatus): string {
 
 export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
   const { settings, fontScale } = useAppSettings();
+  const isFocused = useIsFocused();
+  const [appIsActive, setAppIsActive] = useState(
+    AppState.currentState === 'active'
+  );
+  const [cameraPreviewStarted, setCameraPreviewStarted] = useState(false);
+  const [cameraPreviewError, setCameraPreviewError] = useState<string | null>(null);
   const {
     cameraRef,
     rearDevice,
@@ -70,6 +78,16 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
     resumeDetection,
     triggerMockUITest,
   } = useSidewalkCamera(settings);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      setAppIsActive(nextState === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const cameraIsActive =
+    hasPermission && !!rearDevice && isFocused && appIsActive;
 
   const { registerCameraControls, updateCameraSnapshot } = useVoiceAssistant();
 
@@ -218,10 +236,38 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
               ref={cameraRef}
               style={StyleSheet.absoluteFill}
               device={rearDevice}
-              isActive={isDetecting && !isPaused}
+              isActive={cameraIsActive}
               implementationMode="compatible"
+              onStarted={() => {
+                setCameraPreviewStarted(false);
+                setCameraPreviewError(null);
+              }}
+              onStopped={() => setCameraPreviewStarted(false)}
+              onPreviewStarted={() => {
+                setCameraPreviewStarted(true);
+                setCameraPreviewError(null);
+              }}
+              onPreviewStopped={() => setCameraPreviewStarted(false)}
+              onError={(error) => {
+                setCameraPreviewStarted(false);
+                setCameraPreviewError(error.message);
+              }}
             />
           )}
+
+          {cameraPreviewError ? (
+            <View pointerEvents="none" style={styles.previewStatusBadge}>
+              <Text style={styles.previewStatusText} accessibilityLiveRegion="assertive">
+                Camera preview failed: {cameraPreviewError}
+              </Text>
+            </View>
+          ) : cameraIsActive && !cameraPreviewStarted ? (
+            <View pointerEvents="none" style={styles.previewStatusBadge}>
+              <Text style={styles.previewStatusText} accessibilityLiveRegion="polite">
+                Starting rear camera preview…
+              </Text>
+            </View>
+          ) : null}
 
           {/* Bounding-Box & LEFT/CENTRE/RIGHT Overlay */}
           <DetectionOverlay
@@ -402,6 +448,23 @@ const styles = StyleSheet.create({
     borderColor: Colors.accentCyan,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  previewStatusBadge: {
+    position: 'absolute',
+    top: Spacing.sm,
+    left: Spacing.sm,
+    right: Spacing.sm,
+    alignItems: 'center',
+  },
+  previewStatusText: {
+    color: Colors.textPrimary,
+    backgroundColor: 'rgba(6, 19, 37, 0.9)',
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    borderRadius: 8,
   },
   permissionBox: {
     padding: Spacing.md,

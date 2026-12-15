@@ -51,13 +51,14 @@ const INITIAL_CAMERA_SNAPSHOT: VoiceCameraSnapshot = {
 };
 
 export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }) => {
-  const { settings, updateSettings } = useAppSettings();
+  const { settings, isLoaded: settingsLoaded, updateSettings } = useAppSettings();
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
   const [phase, setPhaseState] = useState<VoiceAssistantPhase>('IDLE');
   const phaseRef = useRef<VoiceAssistantPhase>('IDLE');
   const [isEnabled, setIsEnabled] = useState(false);
+  const [isSpeechEnabled, setIsSpeechEnabled] = useState(voiceAlertService.isSpeechEnabled);
   const [microphonePermission, setMicrophonePermission] =
     useState<MicrophonePermissionState>('unknown');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -66,9 +67,11 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
   const [detectionPaused, setDetectionPaused] = useState(false);
 
   const enabledRef = useRef(false);
+  const speechEnabledRef = useRef(voiceAlertService.isSpeechEnabled);
   const processingRef = useRef(false);
   const speakingRef = useRef(false);
   const recognitionStartedRef = useRef(false);
+  const activationPromiseRef = useRef<Promise<boolean> | null>(null);
   const recoveryAttemptsRef = useRef(0);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const emergencyStageRef = useRef<EmergencyStage>(null);
@@ -155,6 +158,27 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     );
   }, [say]);
 
+  const muteSpeechOutput = useCallback(() => {
+    speechEnabledRef.current = false;
+    setIsSpeechEnabled(false);
+    voiceAlertService.setSpeechEnabled(false);
+  }, []);
+
+  const resumeSpeechOutput = useCallback(async () => {
+    speechEnabledRef.current = true;
+    setIsSpeechEnabled(true);
+    voiceAlertService.setSpeechEnabled(true);
+    await sayLocalized(
+      'Speech output has resumed.',
+      'குரல் பதில்கள் மீண்டும் தொடங்கப்பட்டுள்ளன.'
+    );
+  }, [sayLocalized]);
+
+  const toggleSpeechOutput = useCallback(() => {
+    if (speechEnabledRef.current) muteSpeechOutput();
+    else void resumeSpeechOutput();
+  }, [muteSpeechOutput, resumeSpeechOutput]);
+
   const sayCopy = useCallback(async (key: keyof ReturnType<typeof getVoiceCopy>) => {
     const language = normalizeVoiceLanguage(settingsRef.current.language);
     const current = getVoiceCopy(language)[key];
@@ -192,6 +216,17 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         await say(current, fallback);
       }
     };
+
+    // These controls must remain available during emergency confirmation and
+    // while output is muted. Muting never touches the recognition lifecycle.
+    if (intent.type === 'stopSpeaking') {
+      muteSpeechOutput();
+      return;
+    }
+    if (intent.type === 'resumeSpeaking') {
+      await resumeSpeechOutput();
+      return;
+    }
 
     if (emergencyStageRef.current && intent.type === 'cancelEmergency') {
       const stage = emergencyStageRef.current;
@@ -546,7 +581,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         return;
     }
   // Navigation helper is attached to the provider instance below.
-  }, [applySettingsPatch, formatNearbyHazards, getCameraControls, say, sayLocalized, waitForControls]);
+  }, [applySettingsPatch, formatNearbyHazards, getCameraControls, muteSpeechOutput, resumeSpeechOutput, say, sayLocalized, waitForControls]);
 
   const navigate = useCallback(async (
     target: 'History' | 'AccessibilityMap' | 'Settings',
@@ -583,7 +618,10 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     setErrorMessage(null);
     processingRef.current = true;
     setPhase('PROCESSING');
-    if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+    if (restartTimerRef.current) {
+      clearTimeout(restartTimerRef.current);
+      restartTimerRef.current = null;
+    }
     try {
       ExpoSpeechRecognitionModule.abort();
     } catch {
@@ -611,7 +649,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
   processTranscriptRef.current = (transcript) => { void processFinalTranscript(transcript); };
 
   const startRecognition = useCallback(() => {
-    if (!enabledRef.current || processingRef.current || speakingRef.current || recognitionStartedRef.current || recoveryAttemptsRef.current > 4 || AppState.currentState !== 'active') return;
+    if (!enabledRef.current || processingRef.current || speakingRef.current || recognitionStartedRef.current || AppState.currentState !== 'active') return;
     if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
       setMicrophonePermission('unavailable');
       setErrorMessage('Speech recognition requires an Android or iOS development build.');
@@ -631,12 +669,17 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
           'start walking mode', 'stop walking mode', 'pause detection', 'resume detection',
           'what is ahead', 'repeat warning', 'find nearby hazards', 'open history',
           'open accessibility map', 'open settings', 'emergency', 'Tamil', 'English',
+          'stop speaking', 'be quiet', 'mute assistant', 'resume speaking',
+          'start speaking', 'unmute assistant',
           'நடக்கும் முறையை தொடங்கு', 'எச்சரிக்கையை மீண்டும் சொல்', 'அவசரம்',
         ],
       });
     } catch {
       recognitionStartedRef.current = false;
       recoveryAttemptsRef.current += 1;
+      const copy = getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language));
+      setErrorMessage(copy.recognitionError);
+      setPhase('ERROR');
       scheduleRecognitionRestart(Math.min(1000 * recoveryAttemptsRef.current, 5000));
     }
   }, [setPhase]);
@@ -645,83 +688,91 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
   function scheduleRecognitionRestart(delayMs: number): void {
     if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
     if (!enabledRef.current || processingRef.current || speakingRef.current) return;
-    restartTimerRef.current = setTimeout(() => startRecognitionRef.current(), delayMs);
+    restartTimerRef.current = setTimeout(() => {
+      restartTimerRef.current = null;
+      startRecognitionRef.current();
+    }, delayMs);
   }
 
   const enableVoiceAssistant = useCallback(async () => {
-    setErrorMessage(null);
-    setPhase('PROCESSING');
-    if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
-      setMicrophonePermission('unavailable');
-      setErrorMessage('Speech recognition requires an Android or iOS development build.');
-      setPhase('ERROR');
-      return false;
-    }
-    try {
-      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      if (!permission.granted) {
-        enabledRef.current = false;
-        setIsEnabled(false);
-        setMicrophonePermission('denied');
-        setErrorMessage(getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language)).permissionDenied);
+    if (activationPromiseRef.current) return activationPromiseRef.current;
+    const activation = (async () => {
+      setErrorMessage(null);
+      if (Platform.OS !== 'android' && Platform.OS !== 'ios') {
+        setMicrophonePermission('unavailable');
+        setErrorMessage('Speech recognition requires an Android or iOS development build.');
         setPhase('ERROR');
-        const copy = getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language));
-        const fallback = getVoiceCopy('en-IN');
-        await say(copy.permissionDenied, fallback.permissionDenied);
         return false;
       }
-      setMicrophonePermission('granted');
-      enabledRef.current = true;
-      setIsEnabled(true);
-      processingRef.current = true;
-      const language = normalizeVoiceLanguage(settingsRef.current.language);
-      const copy = getVoiceCopy(language);
-      const fallback = getVoiceCopy('en-IN');
-      await say(copy.companionEnabled, fallback.companionEnabled);
-      processingRef.current = false;
-      setPhase('LISTENING');
-      scheduleRecognitionRestart(250);
-      return true;
-    } catch {
-      enabledRef.current = false;
-      setIsEnabled(false);
-      setMicrophonePermission('unavailable');
-      setErrorMessage('Speech recognition is unavailable on this device.');
-      setPhase('ERROR');
-      return false;
-    }
-  }, [say, setPhase]);
-
-  const disableVoiceAssistant = useCallback(async () => {
-    enabledRef.current = false;
-    processingRef.current = false;
-    setIsEnabled(false);
-    if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+      try {
+        let permission = await ExpoSpeechRecognitionModule.getPermissionsAsync();
+        if (!permission.granted) {
+          permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+        }
+        if (!permission.granted) {
+          enabledRef.current = false;
+          setIsEnabled(false);
+          setMicrophonePermission(permission.canAskAgain ? 'unknown' : 'denied');
+          setErrorMessage(getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language)).permissionDenied);
+          setPhase('ERROR');
+          return false;
+        }
+        setMicrophonePermission('granted');
+        enabledRef.current = true;
+        setIsEnabled(true);
+        recoveryAttemptsRef.current = 0;
+        setPhase('LISTENING');
+        scheduleRecognitionRestart(100);
+        return true;
+      } catch {
+        enabledRef.current = false;
+        setIsEnabled(false);
+        setMicrophonePermission('unavailable');
+        setErrorMessage('Speech recognition is unavailable on this device.');
+        setPhase('ERROR');
+        return false;
+      }
+    })();
+    activationPromiseRef.current = activation;
     try {
-      ExpoSpeechRecognitionModule.abort();
-    } catch {
-      // Ignore a missing recognition session.
+      return await activation;
+    } finally {
+      if (activationPromiseRef.current === activation) activationPromiseRef.current = null;
     }
-    recognitionStartedRef.current = false;
-    setPhase('IDLE');
-    const language = normalizeVoiceLanguage(settingsRef.current.language);
-    const copy = getVoiceCopy(language);
-    const fallback = getVoiceCopy('en-IN');
-    await say(copy.companionDisabled, fallback.companionDisabled);
-  }, [say, setPhase]);
+  }, [setPhase]);
 
-  const toggleVoiceAssistant = useCallback(async () => {
-    if (enabledRef.current) await disableVoiceAssistant();
-    else await enableVoiceAssistant();
-  }, [disableVoiceAssistant, enableVoiceAssistant]);
+  const refreshVoicePermission = useCallback(async () => {
+    if (activationPromiseRef.current || (Platform.OS !== 'android' && Platform.OS !== 'ios')) return;
+    try {
+      const permission = await ExpoSpeechRecognitionModule.getPermissionsAsync();
+      if (permission.granted) {
+        setMicrophonePermission('granted');
+        enabledRef.current = true;
+        setIsEnabled(true);
+        setErrorMessage(null);
+        if (!processingRef.current && !speakingRef.current) scheduleRecognitionRestart(100);
+      } else {
+        enabledRef.current = false;
+        setIsEnabled(false);
+        setMicrophonePermission(permission.canAskAgain ? 'unknown' : 'denied');
+        setErrorMessage(getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language)).permissionDenied);
+        setPhase('ERROR');
+      }
+    } catch {
+      // A permission lookup can fail transiently while Android resumes the app.
+      // The next foreground transition or the retry action checks again.
+    }
+  }, [setPhase]);
 
   useEffect(() => {
     const onStart = () => {
       recognitionStartedRef.current = true;
+      recoveryAttemptsRef.current = 0;
+      setErrorMessage(null);
       if (enabledRef.current && !processingRef.current && !speakingRef.current) setPhase('LISTENING');
     };
     const onResult = (event: ExpoSpeechRecognitionNativeEventMap['result']) => {
-      if (!event.isFinal) return;
+      if (!event.isFinal || speakingRef.current) return;
       const transcript = event.results[0]?.transcript?.trim();
       if (transcript) {
         recoveryAttemptsRef.current = 0;
@@ -752,21 +803,16 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         return;
       }
       recoveryAttemptsRef.current += 1;
-      if (recoveryAttemptsRef.current > 4) {
-        setErrorMessage(copy.recognitionError);
-        setPhase('ERROR');
-        void say(copy.recognitionError, fallback.recognitionError);
-        return;
-      }
       if (event.error !== 'no-speech' && event.error !== 'speech-timeout') {
         setErrorMessage(copy.recognitionError);
+        setPhase('ERROR');
       }
-      scheduleRecognitionRestart(Math.min(400 * 2 ** recoveryAttemptsRef.current, 5000));
+      scheduleRecognitionRestart(Math.min(400 * 2 ** Math.min(recoveryAttemptsRef.current, 4), 5000));
     };
     const onEnd = () => {
       recognitionStartedRef.current = false;
-      if (enabledRef.current && !processingRef.current && !speakingRef.current && recoveryAttemptsRef.current <= 4 && AppState.currentState === 'active') {
-        scheduleRecognitionRestart(350);
+      if (enabledRef.current && !processingRef.current && !speakingRef.current && AppState.currentState === 'active' && !restartTimerRef.current) {
+        scheduleRecognitionRestart(250);
       }
     };
     const listeners = [
@@ -787,12 +833,8 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       } else {
         speakingRef.current = false;
         if (enabledRef.current && !processingRef.current) {
-          if (recoveryAttemptsRef.current > 4) {
-            setPhase('ERROR');
-          } else {
-            setPhase('LISTENING');
-            scheduleRecognitionRestart(450);
-          }
+          setPhase('LISTENING');
+          scheduleRecognitionRestart(250);
         } else if (!processingRef.current) {
           setPhase('IDLE');
         }
@@ -813,8 +855,8 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         } catch {
           // The OS may have stopped speech recognition already.
         }
-      } else if (enabledRef.current && !processingRef.current && !speakingRef.current) {
-        scheduleRecognitionRestart(500);
+      } else {
+        void refreshVoicePermission();
       }
     });
     return () => {
@@ -828,32 +870,40 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         // Ignore cleanup errors.
       }
     };
-  }, [say, setPhase]);
+  }, [refreshVoicePermission, say, setPhase]);
+
+  // Ask once on startup when needed, and start silently when permission was
+  // already granted. Recognition must not wait for an announcement to finish.
+  useEffect(() => {
+    if (settingsLoaded && AppState.currentState === 'active') {
+      void enableVoiceAssistant();
+    }
+  }, [enableVoiceAssistant, settingsLoaded]);
 
   const value = useMemo(() => ({
     phase,
     isEnabled,
+    isSpeechEnabled,
     microphonePermission,
     errorMessage,
     lastTranscript,
     walkingModeActive,
     detectionPaused,
     enableVoiceAssistant,
-    disableVoiceAssistant,
-    toggleVoiceAssistant,
+    toggleSpeechOutput,
     registerCameraControls,
     updateCameraSnapshot,
   }), [
     phase,
     isEnabled,
+    isSpeechEnabled,
     microphonePermission,
     errorMessage,
     lastTranscript,
     walkingModeActive,
     detectionPaused,
     enableVoiceAssistant,
-    disableVoiceAssistant,
-    toggleVoiceAssistant,
+    toggleSpeechOutput,
     registerCameraControls,
     updateCameraSnapshot,
   ]);

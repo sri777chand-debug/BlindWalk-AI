@@ -37,12 +37,27 @@ class VoiceAlertService {
   private nextId = 1;
   private cooldownMs = 3000;
   private stopping = false;
+  private speechEnabled = true;
   private hasAnnouncedTamilFallback = false;
   private availableVoices: Awaited<ReturnType<typeof Speech.getAvailableVoicesAsync>> | null = null;
 
   subscribe(listener: PlaybackListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  get isSpeechEnabled(): boolean {
+    return this.speechEnabled;
+  }
+
+  /** Disable all speech output and synchronously clear pending playback. */
+  setSpeechEnabled(enabled: boolean): void {
+    this.speechEnabled = enabled;
+    if (!enabled) {
+      void this.stop();
+    } else if (!this.stopping) {
+      void this.pump();
+    }
   }
 
   async speakAlert(
@@ -52,7 +67,7 @@ class VoiceAlertService {
     dedupKey?: string,
     fallbackMessage?: string
   ): Promise<boolean> {
-    if (!settings.voiceAlertsEnabled || !message.trim()) return false;
+    if (!this.speechEnabled || !settings.voiceAlertsEnabled || !message.trim()) return false;
 
     const key = dedupKey ?? message;
     const now = Date.now();
@@ -70,7 +85,7 @@ class VoiceAlertService {
     settings: AppSettings,
     fallbackMessage?: string
   ): Promise<boolean> {
-    if (!message.trim()) return Promise.resolve(false);
+    if (!this.speechEnabled || !message.trim()) return Promise.resolve(false);
     return this.enqueue(message, settings, 40, fallbackMessage);
   }
 
@@ -80,7 +95,7 @@ class VoiceAlertService {
     settings: AppSettings,
     fallbackMessage?: string
   ): Promise<void> {
-    if (!settings.voiceAlertsEnabled || !message.trim()) return;
+    if (!this.speechEnabled || !settings.voiceAlertsEnabled || !message.trim()) return;
     await this.enqueue(message, settings, 30, fallbackMessage);
   }
 
@@ -90,6 +105,7 @@ class VoiceAlertService {
     priority: number,
     fallbackMessage?: string
   ): Promise<boolean> {
+    if (!this.speechEnabled) return Promise.resolve(false);
     return new Promise((resolve) => {
       const task: SpeechTask = {
         id: this.nextId++,
@@ -125,7 +141,7 @@ class VoiceAlertService {
   }
 
   private async pump(): Promise<void> {
-    if (this.activeTask || this.stopping) return;
+    if (!this.speechEnabled || this.activeTask || this.stopping) return;
     const task = this.queue.shift();
     if (!task) return;
     this.activeTask = task;

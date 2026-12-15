@@ -22,6 +22,8 @@ export type VoiceIntent =
   | { type: 'goBack' }
   | { type: 'speakSlower' }
   | { type: 'speakFaster' }
+  | { type: 'stopSpeaking' }
+  | { type: 'resumeSpeaking' }
   | { type: 'increaseVolume' }
   | { type: 'decreaseVolume' }
   | { type: 'setLanguage'; language: VoiceLanguage }
@@ -55,6 +57,17 @@ export function classifyVoiceCommand(
   const text = normalizeTranscript(transcript);
   if (!text) return { type: 'unknown' };
 
+  // Speech output is independent from emergency confirmation so the user can
+  // always mute or restore responses while a confirmation is pending.
+  if (matchesAny(text, [
+    'stop speaking', 'be quiet', 'mute assistant', 'பேசுவதை நிறுத்து',
+    'அமைதியாக இரு', 'உதவியாளரை அமைதியாக்கு',
+  ])) return { type: 'stopSpeaking' };
+  if (matchesAny(text, [
+    'resume speaking', 'start speaking', 'unmute assistant', 'மீண்டும் பேசு',
+    'பேசத் தொடங்கு', 'உதவியாளரை மீண்டும் பேசச் செய்',
+  ])) return { type: 'resumeSpeaking' };
+
   const cancelPhrases = ['cancel', 'stop emergency', 'no', 'no thanks', "don't", 'வேண்டாம்', 'இல்லை', 'ரத்து', 'நிறுத்து'];
   const affirmativePhrases = ['yes', 'confirm', 'ஆம்', 'ஆமாம்', 'சரி', 'தொடர்'];
   if (emergencyStage && matchesAny(text, cancelPhrases)) {
@@ -76,14 +89,16 @@ export function classifyVoiceCommand(
 
   if (matchesAny(text, [
     'change language to tamil', 'switch to tamil', 'speak tamil', 'tamil language',
-    'தமிழ் மொழி', 'தமிழில் பேசு', 'மொழியை தமிழாக', 'தமிழுக்கு மாற்று',
+    'தமிழ் மொழி', 'தமிழில் பேசு', 'மொழியை தமிழாக', 'மொழியை தமிழ் மாற்று',
+    'மொழியை தமிழாக மாற்று', 'மொழியை தமிழாக்கு', 'தமிழுக்கு மாற்று',
   ])) return { type: 'setLanguage', language: 'ta-IN' };
   if (matchesAny(text, [
     'change language to english', 'switch to english', 'speak english', 'english language',
-    'ஆங்கில மொழி', 'ஆங்கிலத்தில் பேசு', 'மொழியை ஆங்கிலமாக', 'ஆங்கிலத்திற்கு மாற்று',
+    'ஆங்கில மொழி', 'ஆங்கிலத்தில் பேசு', 'மொழியை ஆங்கிலமாக', 'மொழியை ஆங்கிலம் மாற்று',
+    'மொழியை ஆங்கிலமாக மாற்று', 'மொழியை ஆங்கிலமாக்கு', 'ஆங்கிலத்திற்கு மாற்று',
   ])) return { type: 'setLanguage', language: 'en-IN' };
 
-  if (matchesAny(text, ['start walking mode', 'start walking', 'begin walking', 'activate walking', 'நடக்கும் முறையை தொடங்கு', 'நடக்க தொடங்கு'])) return { type: 'startWalking' };
+  if (matchesAny(text, ['start walking mode', 'start walking', 'start detection', 'stat detection', 'staff detection', 'begin walking', 'activate walking', 'நடக்கும் முறையை தொடங்கு', 'நடக்க தொடங்கு', 'கண்டறிதலை தொடங்கு'])) return { type: 'startWalking' };
   if (matchesAny(text, ['stop walking mode', 'stop walking', 'stop detection', 'end walking', 'நடக்கும் முறையை நிறுத்து', 'கண்டறிதலை நிறுத்து'])) return { type: 'stopWalking' };
   if (matchesAny(text, ['pause detection', 'pause walking', 'pause scanning', 'கண்டறிதலை இடைநிறுத்து', 'இடைநிறுத்து'])) return { type: 'pauseDetection' };
   if (matchesAny(text, ['resume detection', 'resume walking', 'continue detection', 'கண்டறிதலை தொடரு', 'மீண்டும் தொடங்கு'])) return { type: 'resumeDetection' };

@@ -5,18 +5,18 @@ import { Colors } from '../theme/theme';
 import { useVoiceAssistant } from '../voice/VoiceAssistantContext';
 
 export const VoiceHeaderButton: React.FC = () => {
-  const { isEnabled, phase, toggleVoiceAssistant } = useVoiceAssistant();
-  const label = isEnabled ? 'Turn voice off' : 'Turn voice on';
+  const { isSpeechEnabled, phase, toggleSpeechOutput } = useVoiceAssistant();
+  const label = isSpeechEnabled ? 'Mute assistant' : 'Resume speaking';
   return (
     <TouchableOpacity
       accessibilityRole="button"
       accessibilityLabel={`${label}. ${phase.toLocaleLowerCase()}`}
-      accessibilityState={{ selected: isEnabled }}
-      onPress={() => void toggleVoiceAssistant()}
+      accessibilityState={{ selected: isSpeechEnabled }}
+      onPress={toggleSpeechOutput}
       style={styles.button}
     >
-      <Ionicons name={isEnabled ? 'mic' : 'mic-outline'} size={20} color={Colors.accentCyan} />
-      <Text style={styles.label}>Voice</Text>
+      <Ionicons name={isSpeechEnabled ? 'volume-high' : 'volume-mute'} size={20} color={Colors.accentCyan} />
+      <Text style={styles.label}>{isSpeechEnabled ? 'Mute' : 'Speak'}</Text>
     </TouchableOpacity>
   );
 };

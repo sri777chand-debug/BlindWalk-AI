@@ -9,7 +9,7 @@ import { Colors, Spacing } from '../theme/theme';
 import { useVoiceAssistant } from '../voice/VoiceAssistantContext';
 
 const STATUS_LABELS: Record<string, string> = {
-  IDLE: 'Voice companion is off',
+  IDLE: 'Waiting for microphone permission',
   LISTENING: 'Listening for a command',
   PROCESSING: 'Understanding your command',
   SPEAKING: 'Speaking',
@@ -21,13 +21,14 @@ export const VoiceCompanionPanel: React.FC = () => {
   const {
     phase,
     isEnabled,
+    isSpeechEnabled,
     microphonePermission,
     errorMessage,
     lastTranscript,
     walkingModeActive,
     detectionPaused,
     enableVoiceAssistant,
-    toggleVoiceAssistant,
+    toggleSpeechOutput,
   } = useVoiceAssistant();
   const copy = getVoiceCopy(settings.language);
   const english = getVoiceCopy('en-IN');
@@ -69,19 +70,28 @@ export const VoiceCompanionPanel: React.FC = () => {
         </Text>
       ) : null}
 
+      {!isEnabled ? (
+        <AccessibleButton
+          large
+          title={microphonePermission === 'denied'
+            ? 'Open Microphone Settings'
+            : 'Enable Microphone & Retry'}
+          subtitle="Voice commands need microphone access"
+          iconName="mic"
+          variant="primary"
+          onPress={() => {
+            if (microphonePermission === 'denied') void Linking.openSettings();
+            else void enableVoiceAssistant();
+          }}
+        />
+      ) : null}
       <AccessibleButton
         large
-        title={microphonePermission === 'denied'
-          ? 'Open Microphone Settings'
-          : isEnabled ? phase === 'ERROR' ? 'Retry Voice Companion' : 'Turn Off Voice Companion' : 'Start Voice Companion'}
-        subtitle={isEnabled ? 'Hands-free while BlindWalk AI is open' : 'Allow microphone access to speak commands'}
-        iconName={isEnabled ? 'mic-off' : 'mic'}
-        variant={isEnabled ? 'secondary' : 'primary'}
-        onPress={() => {
-          if (microphonePermission === 'denied') void Linking.openSettings();
-          else if (phase === 'ERROR') void enableVoiceAssistant();
-          else void toggleVoiceAssistant();
-        }}
+        title={isSpeechEnabled ? 'Mute Assistant' : 'Resume Speaking'}
+        subtitle={isSpeechEnabled ? 'Voice commands will keep listening' : 'Microphone listening stays on'}
+        iconName={isSpeechEnabled ? 'volume-mute' : 'volume-high'}
+        variant={isSpeechEnabled ? 'secondary' : 'primary'}
+        onPress={toggleSpeechOutput}
       />
       <AccessibleButton
         title="Hear Voice Commands"
@@ -90,7 +100,7 @@ export const VoiceCompanionPanel: React.FC = () => {
         onPress={handleHelp}
       />
       <Text style={styles.note}>
-        Voice recognition runs only while enabled and the app is open. It does not run as a background microphone service.
+        Voice commands start automatically after microphone access is granted and stay active while the app is in the foreground.
       </Text>
     </View>
   );
