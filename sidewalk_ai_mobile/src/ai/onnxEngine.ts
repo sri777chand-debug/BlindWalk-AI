@@ -71,7 +71,7 @@ export class OnnxMobileAIEngine implements IAIDetectionEngine {
     if (!this.session) {
       return [];
     }
-    if (!frame.rawBytes || frame.pixelFormat === 'jpeg') {
+    if (!frame.rawBytes || frame.pixelFormat === 'jpeg' || frame.pixelFormat === 'yuv_420_888') {
       return [];
     }
 
@@ -82,7 +82,7 @@ export class OnnxMobileAIEngine implements IAIDetectionEngine {
       frame.rawBytes,
       YOLO_INPUT_SIZE,
       YOLO_INPUT_SIZE,
-      frame.pixelFormat === 'rgba' ? 'rgba' : 'rgb'
+      frame.pixelFormat
     );
 
     const inputTensor = new Tensor('float32', floatData, [

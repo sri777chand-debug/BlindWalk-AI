@@ -1,5 +1,8 @@
 import type { HazardDetection } from '../../types/detection';
-import type { DirectionalGuidance } from '../../ai/directionalDecisionEngine';
+import {
+  MIN_GUIDANCE_CONFIDENCE,
+  type DirectionalGuidance,
+} from '../../ai/directionalDecisionEngine';
 import type { VoiceLanguage } from '../VoiceLanguage';
 import { enIN } from './en-IN';
 import { taIN } from './ta-IN';
@@ -20,23 +23,52 @@ export function getDirectionalGuidanceCopy(
   language: VoiceLanguage
 ): string {
   const copy = getVoiceCopy(language);
-  if (guidance.kind === 'CRITICAL_HAZARD_STOP' && guidance.criticalHazardZone) {
-    const zone = guidance.criticalHazardZone;
-    const side = language === 'ta-IN'
-      ? zone === 'LEFT' ? 'இடது' : 'வலது'
-      : zone === 'LEFT' ? 'left side' : 'right side';
-    const name = guidance.zones[zone].objects[0]?.objectName
-      ? localizeObjectName(guidance.zones[zone].objects[0].objectName, language)
-      : language === 'ta-IN' ? 'தடை' : 'hazard';
-    return copy.criticalHazardOnSide(name, side);
+  const fallback = () => {
+    if (guidance.kind === 'CRITICAL_HAZARD_STOP' && guidance.criticalHazardZone) {
+      const zone = guidance.criticalHazardZone;
+      const side = language === 'ta-IN'
+        ? zone === 'LEFT' ? 'இடது' : 'வலது'
+        : zone === 'LEFT' ? 'left side' : 'right side';
+      return copy.criticalHazardOnSide(language === 'ta-IN' ? 'தடை' : 'hazard', side);
+    }
+    if (guidance.kind === 'MOVE_RIGHT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
+      return copy.obstacleOnLeftMoveRight;
+    }
+    if (guidance.kind === 'MOVE_LEFT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
+      return copy.obstacleOnRightMoveLeft;
+    }
+    return copy.directionalGuidance[guidance.messageKey];
+  };
+
+  const object = guidance.primaryObject;
+  if (!object || object.confidence < MIN_GUIDANCE_CONFIDENCE ||
+    guidance.kind === 'ASSESSING' || guidance.kind === 'NO_OBSTACLES') {
+    return fallback();
   }
-  if (guidance.kind === 'MOVE_RIGHT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
-    return copy.obstacleOnLeftMoveRight;
+
+  const objectName = localizeGuidanceObjectName(object.objectName, language);
+  const position = language === 'ta-IN'
+    ? object.direction === 'LEFT' ? 'உங்கள் இடது பக்கத்தில்'
+      : object.direction === 'RIGHT' ? 'உங்கள் வலது பக்கத்தில்' : 'நேராக முன்னால்'
+    : object.direction === 'LEFT' ? 'on your left'
+      : object.direction === 'RIGHT' ? 'on your right' : 'directly ahead';
+
+  let message = guidance.identifiedObjectCount > 1
+    ? `${copy.multipleObstaclesDetected()} ${copy.detectedObjectAt(objectName, position)}`
+    : copy.detectedObjectAt(objectName, position);
+
+  if (guidance.priority === 'CRITICAL') {
+    message += ` ${copy.stopImmediately}`;
+  } else if (guidance.kind === 'PATH_BLOCKED' || guidance.kind === 'CENTRE_BLOCKED' ||
+    guidance.kind === 'DANGER_STOP' || guidance.kind === 'UNCERTAIN_STOP') {
+    message += ` ${copy.stopWalking}`;
+  } else if (guidance.recommendation) {
+    const direction = language === 'ta-IN'
+      ? guidance.recommendation === 'LEFT' ? 'இடப்பக்கம்' : 'வலப்பக்கம்'
+      : guidance.recommendation.toLocaleLowerCase();
+    message += ` ${copy.moveOnlyIfSafe(direction)}`;
   }
-  if (guidance.kind === 'MOVE_LEFT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
-    return copy.obstacleOnRightMoveLeft;
-  }
-  return copy.directionalGuidance[guidance.messageKey];
+  return message;
 }
 
 const TAMIL_OBJECT_NAMES: Record<string, string> = {
@@ -45,6 +77,9 @@ const TAMIL_OBJECT_NAMES: Record<string, string> = {
   car: 'ஒரு கார்',
   motorcycle: 'ஒரு இருசக்கர வாகனம்',
   bicycle: 'ஒரு மிதிவண்டி',
+  chair: 'நாற்காலி',
+  table: 'மேசை',
+  dining_table: 'மேசை',
   bus: 'ஒரு பேருந்து',
   truck: 'ஒரு லாரி',
   dog: 'ஒரு நாய்',
@@ -60,6 +95,17 @@ const TAMIL_OBJECT_NAMES: Record<string, string> = {
   fire_hydrant: 'தீ அணைப்பு நீர்க்குழாய்',
   potted_plant: 'தொட்டிச் செடி',
   stop_sign: 'நிறுத்தக் குறியீடு',
+  parking_meter: 'பார்க்கிங் மீட்டர்',
+  backpack: 'முதுகுப்பை',
+  umbrella: 'குடை',
+  suitcase: 'பயணப்பெட்டி',
+  handbag: 'கைப்பை',
+  skateboard: 'ஸ்கேட்போர்டு',
+  couch: 'சோபா',
+  scooter: 'ஸ்கூட்டர்',
+  cat: 'ஒரு பூனை',
+  bottle: 'ஒரு பாட்டில்',
+  traffic_light: 'போக்குவரத்து சிக்னல்',
 };
 
 export function localizeObjectName(
@@ -69,6 +115,16 @@ export function localizeObjectName(
   if (language === 'en-IN') return objectName.replace(/[_-]+/g, ' ');
   const key = objectName.toLocaleLowerCase().trim().replace(/[ -]+/g, '_');
   return TAMIL_OBJECT_NAMES[key] ?? 'ஒரு பொருள்';
+}
+
+function localizeGuidanceObjectName(objectName: string, language: VoiceLanguage): string {
+  const readable = objectName.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  if (language === 'en-IN') {
+    return readable.replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
+  }
+  const key = readable.toLocaleLowerCase().replace(/[ -]+/g, '_');
+  const translated = TAMIL_OBJECT_NAMES[key];
+  return translated ?? readable.replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
 }
 
 export function localizeHazardWarning(

@@ -47,6 +47,13 @@ export const taIN = {
   obstacleOnRightMoveLeft: 'உங்கள் வலது பக்கத்தில் தடை கண்டறியப்பட்டுள்ளது. கேமரா காட்சியில் இடது பக்கம் ஒப்பீட்டளவில் தெளிவாகத் தெரிகிறது. சுற்றுப்புறத்தைச் சரிபார்த்து பாதுகாப்பானது என்று உறுதிப்படுத்தினால் மட்டுமே இடப்பக்கம் செல்லவும்.',
   criticalHazardOnSide: (objectName: string, side: string) =>
     `உங்கள் ${side} பக்கத்தில் மிக ஆபத்தான ${objectName} கண்டறியப்பட்டுள்ளது. சுற்றியுள்ள கேமரா பகுதிகளை மதிப்பிடும் வரை உடனடியாக நிறுத்தவும்.`,
+  detectedObjectAt: (objectName: string, position: string) =>
+    `${objectName} ${position} ${/நபர்|பாதசாரி/.test(objectName) ? 'கண்டறியப்பட்டுள்ளார்' : 'கண்டறியப்பட்டுள்ளது'}.`,
+  multipleObstaclesDetected: () => 'முன்னால் பல தடைகள் கண்டறியப்பட்டுள்ளன.',
+  moveOnlyIfSafe: (direction: string) =>
+    `சுற்றுப்புறத்தைச் சரிபார்த்து பாதுகாப்பானது என்று உறுதிப்படுத்தினால் மட்டுமே ${direction} செல்லவும்.`,
+  stopWalking: 'நிறுத்தவும்.',
+  stopImmediately: 'உடனடியாக நிறுத்தவும்.',
   noObjectsInDirection: (direction: string) =>
     `தற்போதைய கேமரா காட்சியில் ${direction} பொருள்கள் கண்டறியப்படவில்லை. இதனால் பாதை தெளிவாக உள்ளது என்று அர்த்தமல்ல.`,
   objectsInDirection: (direction: string, objects: string) =>

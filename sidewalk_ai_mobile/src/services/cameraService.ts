@@ -21,9 +21,14 @@ import { appendDetectionHistory } from './storageService';
 export interface FrameAnalysisOutcome {
   engineConnected: boolean;
   engineName: string;
+  frameWidth: number;
+  frameHeight: number;
   detections: HazardDetection[];
   primaryAlert: HazardDetection | null;
 }
+
+const isDevLoggingEnabled = (): boolean =>
+  (globalThis as { __DEV__?: boolean }).__DEV__ === true;
 
 const STATUS_PRIORITY: Record<HazardDetection['warningStatus'], number> = {
   CRITICAL: 1,
@@ -47,6 +52,8 @@ export async function processCameraFrame(
     return {
       engineConnected: false,
       engineName: engine.engineName,
+      frameWidth: frame.width,
+      frameHeight: frame.height,
       detections: [],
       primaryAlert: null,
     };
@@ -61,6 +68,23 @@ export async function processCameraFrame(
     }
     return item;
   });
+
+  const resolvedFrameWidth = mapped[0]?.frameWidth ?? frame.width;
+  const resolvedFrameHeight = mapped[0]?.frameHeight ?? frame.height;
+
+  if (isDevLoggingEnabled() && mapped.length > 0) {
+    console.debug('[BlindWalk][YOLO]', {
+      engine: engine.engineName,
+      imageDimensions: { width: resolvedFrameWidth, height: resolvedFrameHeight },
+      detections: mapped.map((item) => ({
+        class: item.objectName,
+        confidence: Number(item.confidence.toFixed(3)),
+        bbox: item.bbox,
+        spatialZone: item.direction,
+        proximity: item.proximity,
+      })),
+    });
+  }
 
   mapped.sort(
     (a, b) =>
@@ -99,6 +123,8 @@ export async function processCameraFrame(
   return {
     engineConnected: true,
     engineName: engine.engineName,
+    frameWidth: resolvedFrameWidth,
+    frameHeight: resolvedFrameHeight,
     detections: mapped,
     primaryAlert,
   };

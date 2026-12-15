@@ -91,7 +91,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     tamilLabel: string
   ) => Promise<void>>(async () => undefined);
   const processTranscriptRef = useRef<(transcript: string) => void>(() => undefined);
-  const sayRef = useRef<(message: string, fallback: string) => Promise<void>>(
+  const sayRef = useRef<(message: string, fallback: string, options?: { isGenericStatus?: boolean }) => Promise<void>>(
     async () => undefined
   );
 
@@ -100,11 +100,16 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     setPhaseState(next);
   }, []);
 
-  const say = useCallback(async (message: string, fallback: string) => {
+  const say = useCallback(async (
+    message: string,
+    fallback: string,
+    options?: { isGenericStatus?: boolean }
+  ) => {
     await voiceAlertService.speakResponse(
       message,
       settingsRef.current,
-      fallback
+      fallback,
+      options
     );
   }, []);
   sayRef.current = say;
@@ -212,11 +217,14 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     const english = getVoiceCopy('en-IN');
     const snapshot = cameraSnapshotRef.current;
 
-    const saySimple = async (key: keyof typeof english) => {
+    const saySimple = async (
+      key: keyof typeof english,
+      options?: { isGenericStatus?: boolean }
+    ) => {
       const current = getVoiceCopy(normalizeVoiceLanguage(settingsRef.current.language))[key];
       const fallback = english[key];
       if (typeof current === 'string' && typeof fallback === 'string') {
-        await say(current, fallback);
+        await say(current, fallback, options);
       }
     };
 
@@ -355,7 +363,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         }
         const result: CameraActionResult = await controls.start(true);
         if (result.ok) {
-          await saySimple('walkingStarted');
+          await saySimple('walkingStarted', { isGenericStatus: true });
         } else if (result.reason === 'camera-permission') {
           await saySimple('cameraPermissionDenied');
         } else if (result.reason === 'camera-unavailable') {

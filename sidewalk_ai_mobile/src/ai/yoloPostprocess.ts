@@ -28,6 +28,11 @@ export const SIDEWALK_RELEVANT_LABELS = new Set([
   'suitcase',
   'chair',
   'potted plant',
+  'dining table',
+  'couch',
+  'handbag',
+  'scooter',
+  'pedestrian',
   'parked_motorcycle_scooter',
   'open_manhole',
   'broken_sidewalk',
@@ -36,24 +41,63 @@ export const SIDEWALK_RELEVANT_LABELS = new Set([
   'pedestrian_path_obstacle',
 ]);
 
+export type YoloInputPixelFormat =
+  | 'rgb'
+  | 'rgba'
+  | 'bgra'
+  | 'bgr'
+  | 'argb'
+  | 'abgr'
+  | 'rgbx'
+  | 'bgrx'
+  | 'xrgb'
+  | 'xbgr';
+
+function getChannelOffsets(pixelFormat: YoloInputPixelFormat): {
+  channels: number;
+  r: number;
+  g: number;
+  b: number;
+} {
+  switch (pixelFormat) {
+    case 'rgb':
+      return { channels: 3, r: 0, g: 1, b: 2 };
+    case 'bgr':
+      return { channels: 3, r: 2, g: 1, b: 0 };
+    case 'bgra':
+    case 'bgrx':
+      return { channels: 4, r: 2, g: 1, b: 0 };
+    case 'argb':
+    case 'xrgb':
+      return { channels: 4, r: 1, g: 2, b: 3 };
+    case 'abgr':
+    case 'xbgr':
+      return { channels: 4, r: 3, g: 2, b: 1 };
+    case 'rgba':
+    case 'rgbx':
+    default:
+      return { channels: 4, r: 0, g: 1, b: 2 };
+  }
+}
+
 /**
- * Convert resized 640x640 RGB or RGBA uint8 buffer into [1, 3, 640, 640] NCHW float32.
+ * Convert resized 640x640 raw pixel buffer into [1, 3, 640, 640] NCHW float32.
  */
 export function pixelBufferToYoloTensor(
   bytes: Uint8Array,
   width: number,
   height: number,
-  pixelFormat: 'rgb' | 'rgba'
+  pixelFormat: YoloInputPixelFormat
 ): Float32Array {
-  const channels = pixelFormat === 'rgba' ? 4 : 3;
+  const { channels, r, g, b } = getChannelOffsets(pixelFormat);
   const planeSize = width * height;
   const tensorData = new Float32Array(3 * planeSize);
 
   for (let i = 0; i < planeSize; i++) {
     const offset = i * channels;
-    tensorData[i] = bytes[offset] / 255.0;
-    tensorData[planeSize + i] = bytes[offset + 1] / 255.0;
-    tensorData[2 * planeSize + i] = bytes[offset + 2] / 255.0;
+    tensorData[i] = bytes[offset + r] / 255.0;
+    tensorData[planeSize + i] = bytes[offset + g] / 255.0;
+    tensorData[2 * planeSize + i] = bytes[offset + b] / 255.0;
   }
 
   return tensorData;
@@ -91,7 +135,7 @@ export function postprocessYoloOnnxOutput(
   iouThreshold = 0.45,
   inputSize = YOLO_INPUT_SIZE
 ): RawAIDetectionInput[] {
-  if (dims.length !== 3) {
+  if (dims.length !== 3 || frameWidth <= 0 || frameHeight <= 0 || inputSize <= 0) {
     return [];
   }
 

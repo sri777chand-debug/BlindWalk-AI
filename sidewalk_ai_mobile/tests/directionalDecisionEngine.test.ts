@@ -13,7 +13,12 @@ const HEIGHT = 600;
 function detection(
   id: string,
   zone: HazardDirection,
-  options: { confidence?: number; bbox?: HazardDetection['bbox']; objectName?: string } = {}
+  options: {
+    confidence?: number;
+    bbox?: HazardDetection['bbox'];
+    objectName?: string;
+    proximity?: HazardDetection['proximity'];
+  } = {}
 ): HazardDetection {
   const defaultBoxes: Record<HazardDirection, HazardDetection['bbox']> = {
     LEFT: [40, 100, 180, 300],
@@ -27,7 +32,7 @@ function detection(
     confidence: options.confidence ?? 0.91,
     bbox: options.bbox ?? defaultBoxes[zone],
     direction: zone,
-    proximity: 'FAR',
+    proximity: options.proximity ?? 'FAR',
     warningStatus: 'CAUTION',
     warningMessage: 'Test fixture only',
     frameWidth: WIDTH,
@@ -219,14 +224,17 @@ test('announcement gate suppresses identical repeats and allows changed guidance
   assert.equal(gate.shouldAnnounce(changed, true, true, 2500), true);
 });
 
-test('announcement deduplication ignores object-label changes when the guidance is unchanged', () => {
+test('announcement deduplication treats label changes as new guidance but suppresses identical labels', () => {
   const gate = new GuidanceAnnouncementGate();
   const chair = stableDecision([detection('left-chair', 'LEFT', { objectName: 'chair' })]);
+  const sameChair = stableDecision([detection('new-frame-chair', 'LEFT', { objectName: 'chair' })]);
   const bench = stableDecision([detection('left-bench', 'LEFT', { objectName: 'bench' })]);
   assert.equal(chair.kind, bench.kind);
-  assert.equal(chair.announcementKey, bench.announcementKey);
+  assert.equal(chair.announcementKey, sameChair.announcementKey);
+  assert.notEqual(chair.announcementKey, bench.announcementKey);
   gate.markAnnounced(chair, 1000);
-  assert.equal(gate.shouldAnnounce(bench, true, true, 2000), false);
+  assert.equal(gate.shouldAnnounce(sameChair, true, true, 2000), false);
+  assert.equal(gate.shouldAnnounce(bench, true, true, 2000), true);
 });
 
 test('muted speech output suppresses announcements without consuming the pending guidance', () => {
@@ -247,6 +255,122 @@ test('no-obstacle status is announced once instead of repeating as a periodic wa
 
 test('directional guidance is available in English and Tamil', () => {
   const guidance = stableDecision([detection('left', 'LEFT')]);
-  assert.match(getDirectionalGuidanceCopy(guidance, 'en-IN'), /left.*right/i);
-  assert.match(getDirectionalGuidanceCopy(guidance, 'ta-IN'), /இடது.*வலது/);
+  assert.match(getDirectionalGuidanceCopy(guidance, 'en-IN'), /Chair detected on your left\..*Move right/i);
+  assert.match(getDirectionalGuidanceCopy(guidance, 'ta-IN'), /நாற்காலி உங்கள் இடது பக்கத்தில்.*வலப்பக்கம்/);
+});
+
+test('spoken guidance uses the actual YOLO object label and position for side zones', () => {
+  const right = stableDecision([detection('car', 'RIGHT', { objectName: 'car' })]);
+  const leftMessage = getDirectionalGuidanceCopy(stableDecision([
+    detection('chair', 'LEFT', { objectName: 'chair' }),
+  ]), 'en-IN');
+  const rightMessage = getDirectionalGuidanceCopy(right, 'en-IN');
+  assert.match(leftMessage, /^Chair detected on your left\./);
+  assert.match(rightMessage, /^Car detected on your right\./);
+});
+
+test('a central detected person is announced by name and followed by a stop instruction', () => {
+  const guidance = stableDecision([
+    detection('person', 'CENTRE', { objectName: 'person', bbox: [300, 100, 600, 500] }),
+  ]);
+  const message = getDirectionalGuidanceCopy(guidance, 'en-IN');
+  assert.match(message, /^Person detected directly ahead\./);
+  assert.match(message, /Stop(?: immediately)?\./);
+});
+
+test('critical guidance keeps the detected hazard name, position, and immediate-stop priority', () => {
+  const hazard = detection('manhole', 'LEFT', {
+    objectName: 'open_manhole',
+    confidence: 0.95,
+    proximity: 'NEAR',
+  });
+  hazard.hazardCategory = 'open_manhole';
+  hazard.warningStatus = 'CRITICAL';
+  const guidance = new DirectionalDecisionEngine().update([hazard], WIDTH, HEIGHT, true);
+  const message = getDirectionalGuidanceCopy(guidance, 'en-IN');
+  assert.equal(guidance.priority, 'CRITICAL');
+  assert.match(message, /^Open Manhole detected on your left\./);
+  assert.match(message, /Stop immediately\./);
+});
+
+test('multiple detections announce the most relevant actual label using confidence, position, and proximity', () => {
+  const guidance = stableDecision([
+    detection('chair', 'LEFT', { objectName: 'chair', confidence: 0.99, proximity: 'FAR' }),
+    detection('person', 'CENTRE', { objectName: 'person', confidence: 0.82, proximity: 'NEAR' }),
+  ]);
+  assert.equal(guidance.identifiedObjectCount, 2);
+  assert.equal(guidance.primaryObject?.objectName, 'person');
+  const message = getDirectionalGuidanceCopy(guidance, 'en-IN');
+  assert.match(message, /Multiple obstacles detected ahead\./);
+  assert.match(message, /Person detected directly ahead\./);
+});
+
+test('Tamil guidance speaks translated detected labels and their position naturally', () => {
+  const chair = getDirectionalGuidanceCopy(stableDecision([
+    detection('chair', 'LEFT', { objectName: 'chair' }),
+  ]), 'ta-IN');
+  const person = getDirectionalGuidanceCopy(stableDecision([
+    detection('person', 'CENTRE', { objectName: 'person', bbox: [300, 100, 600, 500] }),
+  ]), 'ta-IN');
+  const table = getDirectionalGuidanceCopy(stableDecision([
+    detection('table', 'RIGHT', { objectName: 'dining table' }),
+  ]), 'ta-IN');
+  assert.match(chair, /நாற்காலி உங்கள் இடது பக்கத்தில்/);
+  assert.match(person, /ஒரு நபர் நேராக முன்னால் கண்டறியப்பட்டுள்ளார்/);
+  assert.match(table, /மேசை உங்கள் வலது பக்கத்தில்/);
+});
+
+test('unavailable or low-confidence labels use generic guidance instead of naming an object', () => {
+  const lowConfidence = stableDecision([
+    detection('uncertain', 'LEFT', { objectName: 'chair', confidence: 0.4 }),
+  ]);
+  assert.equal(lowConfidence.primaryObject, null);
+  assert.match(getDirectionalGuidanceCopy(lowConfidence, 'en-IN'), /Unable to determine/);
+
+  const missingLabel = detection('missing-label', 'LEFT', { objectName: 'obstacle' });
+  const missing = stableDecision([missingLabel]);
+  assert.equal(missing.primaryObject, null);
+});
+
+test('high-confidence object remains named when another zone has low-confidence noise or is stabilizing', () => {
+  const engine = new DirectionalDecisionEngine();
+  const firstFrame = engine.update([detection('person-left', 'LEFT', { objectName: 'person', confidence: 0.88 })], WIDTH, HEIGHT, true);
+  assert.equal(firstFrame.kind, 'UNCERTAIN_STOP');
+  assert.equal(firstFrame.recommendation, null);
+  assert.equal(firstFrame.primaryObject?.objectName, 'person');
+  assert.match(getDirectionalGuidanceCopy(firstFrame, 'en-IN'), /^Person detected on your left\. Stop\./);
+
+  const mixed = stableDecision([
+    detection('person-left', 'LEFT', { objectName: 'person', confidence: 0.88 }),
+    detection('noise-right', 'RIGHT', { objectName: 'chair', confidence: 0.4 }),
+  ]);
+  assert.equal(mixed.kind, 'UNCERTAIN_STOP');
+  assert.equal(mixed.recommendation, null);
+  assert.match(getDirectionalGuidanceCopy(mixed, 'en-IN'), /^Person detected on your left\. Stop\./);
+});
+
+test('empty initial warmup frame does not trigger generic uncertain-stop speech', () => {
+  const engine = new DirectionalDecisionEngine();
+  const gate = new GuidanceAnnouncementGate();
+  const warmup = engine.update([], WIDTH, HEIGHT, true);
+  const decision = gate.evaluate(warmup, true, true, 1000);
+  assert.equal(decision.announce, false);
+  assert.equal(decision.reason, 'stabilizing-assessing-warmup');
+
+  const second = engine.update([], WIDTH, HEIGHT, true);
+  assert.equal(second.kind, 'NO_OBSTACLES');
+  assert.equal(gate.evaluate(second, true, true, 2000).announce, true);
+});
+
+test('occupied zone transitioning between OBSTACLE_DETECTED and BLOCKED stays active without reverting to ASSESSING', () => {
+  const engine = new DirectionalDecisionEngine();
+  const smallLeft = detection('person-left', 'LEFT', { objectName: 'person', bbox: [40, 100, 120, 260] });
+  const largeLeft = detection('person-left', 'LEFT', { objectName: 'person', bbox: [0, 50, 290, 450] });
+  engine.update([smallLeft], WIDTH, HEIGHT, true);
+  const stable = engine.update([smallLeft], WIDTH, HEIGHT, true);
+  assert.equal(stable.kind, 'MOVE_RIGHT_IF_SAFE');
+
+  const grown = engine.update([largeLeft], WIDTH, HEIGHT, true);
+  assert.equal(grown.zones.LEFT.status, 'BLOCKED');
+  assert.equal(grown.kind, 'MOVE_RIGHT_IF_SAFE');
 });

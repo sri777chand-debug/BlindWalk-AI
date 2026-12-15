@@ -47,6 +47,8 @@ export interface SpatialObjectEvidence {
   confidence: number;
   proximity: ProximityLevel;
   bboxAreaRatio: number;
+  direction: HazardDirection;
+  isCritical: boolean;
 }
 
 export interface DirectionalGuidance {
@@ -54,6 +56,8 @@ export interface DirectionalGuidance {
   priority: GuidancePriority;
   recommendation: 'LEFT' | 'RIGHT' | null;
   criticalHazardZone: HazardDirection | null;
+  primaryObject: SpatialObjectEvidence | null;
+  identifiedObjectCount: number;
   messageKey: GuidanceKind;
   navigationStatus:
     | 'DETECTION_INACTIVE'
@@ -110,6 +114,8 @@ export function createInactiveGuidance(): DirectionalGuidance {
     priority: null,
     recommendation: null,
     criticalHazardZone: null,
+    primaryObject: null,
+    identifiedObjectCount: 0,
     messageKey: 'ASSESSING',
     navigationStatus: 'DETECTION_INACTIVE',
     zones,
@@ -202,6 +208,12 @@ function buildZoneSamples(
     const criticalEvidence = highConfidence &&
       (DANGEROUS_CLASSES.has(normalizedClass) ||
         (detection.warningStatus === 'CRITICAL' && detection.proximity === 'NEAR'));
+    const objectCentreX = (left + right) / 2;
+    const objectDirection: HazardDirection = objectCentreX < frameWidth / 3
+      ? 'LEFT'
+      : objectCentreX >= 2 * frameWidth / 3
+        ? 'RIGHT'
+        : 'CENTRE';
 
     DIRECTION_ZONES.forEach((zone, index) => {
       const zoneLeft = index * frameWidth / 3;
@@ -218,6 +230,8 @@ function buildZoneSamples(
           confidence,
           proximity: detection.proximity,
           bboxAreaRatio: ((right - left) * (bottom - top)) / (frameWidth * frameHeight),
+          direction: objectDirection,
+          isCritical: criticalEvidence,
         });
       }
       if (highConfidence) {
@@ -271,12 +285,61 @@ function asAssessment(zone: HazardDirection, sample: ZoneSample, status: ZoneEvi
   };
 }
 
+const GENERIC_OBJECT_LABELS = new Set([
+  '', 'object', 'obstacle', 'unknown', 'unknown item', 'unidentified object',
+  'other obstacle', 'roadside obstacle', 'pedestrian path obstacle',
+]);
+
+function normalizeObjectLabel(objectName: string): string {
+  return objectName.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').toLocaleLowerCase();
+}
+
+function hasUsableObjectLabel(objectName: string): boolean {
+  return !GENERIC_OBJECT_LABELS.has(normalizeObjectLabel(objectName));
+}
+
+function getUniqueObjects(zones: Record<HazardDirection, ZoneAssessment>): SpatialObjectEvidence[] {
+  const objects = new Map<string, SpatialObjectEvidence>();
+  for (const zone of DIRECTION_ZONES) {
+    for (const object of zones[zone].objects) {
+      const identity = object.id || `${object.direction}:${normalizeObjectLabel(object.objectName)}`;
+      if (!objects.has(identity)) objects.set(identity, object);
+    }
+  }
+  return [...objects.values()];
+}
+
+function scoreObject(object: SpatialObjectEvidence): number {
+  const proximityScore: Record<ProximityLevel, number> = {
+    NEAR: 300,
+    MEDIUM: 200,
+    FAR: 100,
+    UNKNOWN: 0,
+  };
+  return (object.isCritical ? 1000 : 0) + proximityScore[object.proximity] +
+    (object.direction === 'CENTRE' ? 30 : 0) +
+    Math.min(1, Math.max(0, object.bboxAreaRatio)) * 20 +
+    Math.min(1, Math.max(0, object.confidence)) * 10;
+}
+
+function selectPrimaryObject(objects: readonly SpatialObjectEvidence[]): SpatialObjectEvidence | null {
+  return objects
+    .filter((object) => object.confidence >= MIN_GUIDANCE_CONFIDENCE && hasUsableObjectLabel(object.objectName))
+    .slice()
+    .sort((left, right) => scoreObject(right) - scoreObject(left))[0] ?? null;
+}
+
 function makeGuidance(
   kind: GuidanceKind,
   zones: Record<HazardDirection, ZoneAssessment>,
   recommendation: 'LEFT' | 'RIGHT' | null = null,
   criticalHazardZone: HazardDirection | null = null
 ): DirectionalGuidance {
+  const allObjects = getUniqueObjects(zones);
+  const speakableObjects = allObjects.filter((object) =>
+    object.confidence >= MIN_GUIDANCE_CONFIDENCE && hasUsableObjectLabel(object.objectName)
+  );
+  const primaryObject = selectPrimaryObject(speakableObjects);
   const navigationStatus: DirectionalGuidance['navigationStatus'] =
     kind === 'NO_OBSTACLES' ? 'CONTINUE_CAREFULLY' :
       kind === 'MOVE_LEFT_IF_SAFE' ? 'MOVE_LEFT_ONLY_IF_SAFE' :
@@ -298,9 +361,13 @@ function makeGuidance(
           : kind === 'NO_OBSTACLES'
             ? 'CAUTION'
             : null;
+  const detectedObjectsKey = speakableObjects
+    .map((object) => `${normalizeObjectLabel(object.objectName)}:${object.direction}:${object.isCritical ? 'CRITICAL' : 'NORMAL'}`)
+    .sort()
+    .join(',');
   const announcementKey = priority === null
     ? null
-    : `${kind}:${recommendation ?? '-'}:${criticalHazardZone ?? '-'}:${DIRECTION_ZONES.map((zone) =>
+    : `${kind}:${recommendation ?? '-'}:${criticalHazardZone ?? '-'}:${detectedObjectsKey}:${DIRECTION_ZONES.map((zone) =>
       `${zone}=${zones[zone].status}`
     ).join('|')}`;
   return {
@@ -308,6 +375,8 @@ function makeGuidance(
     priority,
     recommendation,
     criticalHazardZone,
+    primaryObject,
+    identifiedObjectCount: speakableObjects.length,
     messageKey: kind,
     navigationStatus,
     zones,
@@ -365,11 +434,22 @@ export class DirectionalDecisionEngine {
 
     const samples = buildZoneSamples(detections, frameWidth, frameHeight);
     const zones = {} as Record<HazardDirection, ZoneAssessment>;
+    const isOccupiedState = (state: ZoneEvidenceStatus) =>
+      state === 'OBSTACLE_DETECTED' || state === 'BLOCKED';
+
     for (const zone of DIRECTION_ZONES) {
       const sample = samples[zone];
       const tracker = this.stability[zone];
-      if (sample.state === tracker.state) tracker.count += 1;
-      else {
+      if (sample.state === tracker.state) {
+        tracker.count += 1;
+      } else if (
+        isOccupiedState(sample.state) &&
+        isOccupiedState(tracker.state) &&
+        tracker.count >= REQUIRED_STABLE_FRAMES
+      ) {
+        tracker.state = sample.state;
+        tracker.count = REQUIRED_STABLE_FRAMES;
+      } else {
         tracker.state = sample.state;
         tracker.count = 1;
       }
@@ -381,7 +461,7 @@ export class DirectionalDecisionEngine {
       zones[zone] = asAssessment(zone, sample, status);
     }
 
-    if (samples.CENTRE.immediateCritical) return makeGuidance('CENTRE_BLOCKED', zones);
+    if (samples.CENTRE.immediateCritical) return makeGuidance('CENTRE_BLOCKED', zones, null, 'CENTRE');
     const criticalSide = DIRECTION_ZONES.find((zone) => zone !== 'CENTRE' && samples[zone].immediateCritical);
     if (criticalSide) return makeGuidance('CRITICAL_HAZARD_STOP', zones, null, criticalSide);
 
@@ -439,6 +519,11 @@ export class DirectionalDecisionEngine {
   }
 }
 
+export interface AnnouncementDecision {
+  announce: boolean;
+  reason: string;
+}
+
 export class GuidanceAnnouncementGate {
   private lastKey: string | null = null;
   private lastPriority: number = 0;
@@ -446,19 +531,51 @@ export class GuidanceAnnouncementGate {
 
   constructor(private readonly repeatCooldownMs = 8000) {}
 
+  evaluate(
+    guidance: DirectionalGuidance,
+    speechEnabled: boolean,
+    voiceAlertsEnabled: boolean,
+    now = Date.now()
+  ): AnnouncementDecision {
+    if (!speechEnabled) return { announce: false, reason: 'speech-disabled' };
+    if (!voiceAlertsEnabled) return { announce: false, reason: 'voice-alerts-disabled' };
+    if (!guidance.announcementKey || !guidance.priority) {
+      return { announce: false, reason: 'missing-guidance-key' };
+    }
+    const isInitialWarmupOnly =
+      guidance.kind === 'UNCERTAIN_STOP' &&
+      !guidance.primaryObject &&
+      DIRECTION_ZONES.every(
+        (zone) =>
+          guidance.zones[zone].status === 'ASSESSING' ||
+          guidance.zones[zone].status === 'CLEAR_IN_VIEW'
+      );
+    if (isInitialWarmupOnly) {
+      return { announce: false, reason: 'stabilizing-assessing-warmup' };
+    }
+    const priority = guidance.priority === 'CRITICAL' ? 3 : guidance.priority === 'WARNING' ? 2 : 1;
+    if (guidance.kind === 'NO_OBSTACLES' && guidance.announcementKey === this.lastKey) {
+      return { announce: false, reason: 'no-obstacles-already-announced' };
+    }
+    if (guidance.announcementKey !== this.lastKey) {
+      return { announce: true, reason: 'guidance-changed' };
+    }
+    if (priority > this.lastPriority) {
+      return { announce: true, reason: 'priority-escalated' };
+    }
+    if (now - this.lastAt >= this.repeatCooldownMs) {
+      return { announce: true, reason: 'repeat-cooldown-elapsed' };
+    }
+    return { announce: false, reason: 'duplicate-within-cooldown' };
+  }
+
   shouldAnnounce(
     guidance: DirectionalGuidance,
     speechEnabled: boolean,
     voiceAlertsEnabled: boolean,
     now = Date.now()
   ): boolean {
-    if (!speechEnabled || !voiceAlertsEnabled || !guidance.announcementKey || !guidance.priority) {
-      return false;
-    }
-    const priority = guidance.priority === 'CRITICAL' ? 3 : guidance.priority === 'WARNING' ? 2 : 1;
-    if (guidance.kind === 'NO_OBSTACLES' && guidance.announcementKey === this.lastKey) return false;
-    return guidance.announcementKey !== this.lastKey ||
-      priority > this.lastPriority || now - this.lastAt >= this.repeatCooldownMs;
+    return this.evaluate(guidance, speechEnabled, voiceAlertsEnabled, now).announce;
   }
 
   markAnnounced(guidance: DirectionalGuidance, now = Date.now()): void {

@@ -31,7 +31,19 @@ export interface CameraFrameInput {
   /** Frame height in pixels */
   height: number;
   /** Pixel format emitted by camera or preprocessor */
-  pixelFormat: 'rgb' | 'rgba' | 'yuv_420_888' | 'jpeg';
+  pixelFormat:
+    | 'rgb'
+    | 'rgba'
+    | 'bgra'
+    | 'bgr'
+    | 'argb'
+    | 'abgr'
+    | 'rgbx'
+    | 'bgrx'
+    | 'xrgb'
+    | 'xbgr'
+    | 'yuv_420_888'
+    | 'jpeg';
   /** Capture timestamp in epoch milliseconds */
   timestampMs: number;
   /** Clockwise camera sensor orientation in degrees */

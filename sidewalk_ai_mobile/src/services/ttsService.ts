@@ -3,7 +3,7 @@
  * share one queue so the native TTS engine never runs overlapping sessions.
  */
 
-import * as Speech from 'expo-speech';
+import type * as Speech from 'expo-speech';
 import { AppSettings, WarningStatus } from '../types/detection';
 
 const RATE_MAP: Record<AppSettings['speechRate'], number> = {
@@ -18,10 +18,38 @@ export interface SpeechPlaybackEvent {
   failed?: boolean;
 }
 
+export interface SpeechDriver {
+  speak: (text: string, options: Speech.SpeechOptions) => void;
+  stop: () => Promise<void>;
+  getAvailableVoicesAsync: () => Promise<Speech.Voice[]>;
+}
+
+const isDevLoggingEnabled = (): boolean =>
+  (globalThis as { __DEV__?: boolean }).__DEV__ === true;
+
+let defaultSpeechDriver: SpeechDriver | null = null;
+
+function getExpoSpeechDriver(): SpeechDriver {
+  if (!defaultSpeechDriver) {
+    // Lazy require avoids loading Expo native runtime during Node unit tests.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const expoSpeech = require('expo-speech') as typeof Speech;
+    defaultSpeechDriver = {
+      speak: (text, options) => expoSpeech.speak(text, options),
+      stop: () => expoSpeech.stop(),
+      getAvailableVoicesAsync: () => expoSpeech.getAvailableVoicesAsync(),
+    };
+  }
+  return defaultSpeechDriver;
+}
+
 type PlaybackListener = (event: SpeechPlaybackEvent) => void;
 
 interface SpeechTask {
   id: number;
+  category: 'alert' | 'response';
+  dedupKey?: string;
+  isGenericStatus?: boolean;
   message: string;
   fallbackMessage?: string;
   settings: AppSettings;
@@ -31,15 +59,49 @@ interface SpeechTask {
 
 class VoiceAlertService {
   private readonly lastSpokenAt = new Map<string, number>();
+  private lastAnnouncedDedupKey: string | null = null;
   private readonly listeners = new Set<PlaybackListener>();
   private readonly queue: SpeechTask[] = [];
   private activeTask: SpeechTask | null = null;
+  private speechDriverOverride: SpeechDriver | null = null;
   private nextId = 1;
   private cooldownMs = 3000;
   private stopping = false;
   private speechEnabled = true;
   private hasAnnouncedTamilFallback = false;
-  private availableVoices: Awaited<ReturnType<typeof Speech.getAvailableVoicesAsync>> | null = null;
+  private availableVoices: Speech.Voice[] | null = null;
+
+  private get driver(): SpeechDriver {
+    return this.speechDriverOverride ?? getExpoSpeechDriver();
+  }
+
+  setSpeechDriverForTesting(driver?: SpeechDriver): void {
+    this.speechDriverOverride = driver ?? null;
+    this.availableVoices = null;
+    this.hasAnnouncedTamilFallback = false;
+  }
+
+  resetForTesting(): void {
+    this.activeTask = null;
+    this.queue.splice(0);
+    this.lastSpokenAt.clear();
+    this.lastAnnouncedDedupKey = null;
+    this.stopping = false;
+    this.speechEnabled = true;
+    this.hasAnnouncedTamilFallback = false;
+    this.availableVoices = null;
+  }
+
+  clearAlertCooldowns(): void {
+    this.lastSpokenAt.clear();
+    this.lastAnnouncedDedupKey = null;
+  }
+
+  private logSuppression(key: string, reason: string): void {
+    if (isDevLoggingEnabled()) {
+      console.debug('[BlindWalk][TTS] suppressed', { key, reason });
+    }
+  }
 
   subscribe(listener: PlaybackListener): () => void {
     this.listeners.add(listener);
@@ -65,28 +127,62 @@ class VoiceAlertService {
     status: WarningStatus,
     settings: AppSettings,
     dedupKey?: string,
-    fallbackMessage?: string
+    fallbackMessage?: string,
+    options?: { isGenericStatus?: boolean }
   ): Promise<boolean> {
-    if (!this.speechEnabled || !settings.voiceAlertsEnabled || !message.trim()) return false;
-
     const key = dedupKey ?? message;
+    if (!this.speechEnabled) {
+      this.logSuppression(key, 'speech-disabled');
+      return false;
+    }
+    if (!settings.voiceAlertsEnabled) {
+      this.logSuppression(key, 'voice-alerts-disabled');
+      return false;
+    }
+    if (!message.trim()) {
+      this.logSuppression(key, 'empty-message');
+      return false;
+    }
+
     const now = Date.now();
     const previous = this.lastSpokenAt.get(key);
-    if (previous !== undefined && now - previous < this.cooldownMs) return false;
-    this.lastSpokenAt.set(key, now);
+    if (
+      this.lastAnnouncedDedupKey === key &&
+      previous !== undefined &&
+      now - previous < this.cooldownMs
+    ) {
+      this.logSuppression(key, 'tts-cooldown');
+      return false;
+    }
 
     const priority = status === 'CRITICAL' ? 100 : status === 'WARNING' ? 50 : 20;
-    return this.enqueue(message, settings, priority, fallbackMessage);
+    return this.enqueue({
+      category: 'alert',
+      dedupKey: key,
+      isGenericStatus: options?.isGenericStatus,
+      message,
+      fallbackMessage,
+      settings,
+      priority,
+    });
   }
 
   /** User-facing assistant response; it remains available if hazard alerts are muted. */
   speakResponse(
     message: string,
     settings: AppSettings,
-    fallbackMessage?: string
+    fallbackMessage?: string,
+    options?: { isGenericStatus?: boolean }
   ): Promise<boolean> {
     if (!this.speechEnabled || !message.trim()) return Promise.resolve(false);
-    return this.enqueue(message, settings, 40, fallbackMessage);
+    return this.enqueue({
+      category: 'response',
+      isGenericStatus: options?.isGenericStatus,
+      message,
+      fallbackMessage,
+      settings,
+      priority: 40,
+    });
   }
 
   /** Existing announcement API used by touch controls and settings previews. */
@@ -96,29 +192,50 @@ class VoiceAlertService {
     fallbackMessage?: string
   ): Promise<void> {
     if (!this.speechEnabled || !settings.voiceAlertsEnabled || !message.trim()) return;
-    await this.enqueue(message, settings, 30, fallbackMessage);
+    await this.enqueue({
+      category: 'response',
+      message,
+      fallbackMessage,
+      settings,
+      priority: 30,
+    });
   }
 
   private enqueue(
-    message: string,
-    settings: AppSettings,
-    priority: number,
-    fallbackMessage?: string
+    input: Omit<SpeechTask, 'id' | 'resolve'>
   ): Promise<boolean> {
     if (!this.speechEnabled) return Promise.resolve(false);
     return new Promise((resolve) => {
       const task: SpeechTask = {
         id: this.nextId++,
-        message,
-        fallbackMessage,
-        settings,
-        priority,
+        ...input,
         resolve,
       };
+
+      // Never let stale queued hazard alerts pile up behind an active utterance.
+      if (task.category === 'alert') {
+        for (let i = this.queue.length - 1; i >= 0; i -= 1) {
+          const queued = this.queue[i];
+          if (queued.category === 'alert') {
+            this.queue.splice(i, 1);
+            this.logSuppression(queued.dedupKey ?? queued.message, 'superseded-in-queue');
+            queued.resolve(false);
+          }
+        }
+      }
+
       this.queue.push(task);
       this.queue.sort((left, right) => right.priority - left.priority || left.id - right.id);
 
-      if (this.activeTask && priority > this.activeTask.priority) {
+      const shouldInterrupt =
+        this.activeTask !== null &&
+        (task.priority > this.activeTask.priority ||
+          (task.category === 'alert' &&
+            Boolean(this.activeTask.isGenericStatus) &&
+            !task.isGenericStatus &&
+            task.dedupKey !== this.activeTask.dedupKey));
+
+      if (shouldInterrupt) {
         this.interruptActiveTask();
       } else {
         void this.pump();
@@ -129,9 +246,12 @@ class VoiceAlertService {
   private interruptActiveTask(): void {
     const interrupted = this.activeTask;
     this.activeTask = null;
-    interrupted?.resolve(false);
+    if (interrupted) {
+      this.logSuppression(interrupted.dedupKey ?? interrupted.message, 'interrupted-by-higher-priority');
+      interrupted.resolve(false);
+    }
     this.stopping = true;
-    void Speech.stop()
+    void this.driver.stop()
       .catch(() => undefined)
       .finally(() => {
         this.stopping = false;
@@ -151,7 +271,7 @@ class VoiceAlertService {
     let fellBackToEnglish = false;
     if (language === 'ta-IN' && task.fallbackMessage) {
       try {
-        this.availableVoices ??= await Speech.getAvailableVoicesAsync();
+        this.availableVoices ??= await this.driver.getAvailableVoicesAsync();
         const hasTamilVoice = this.availableVoices.some((voice) =>
           voice.language?.toLocaleLowerCase().startsWith('ta')
         );
@@ -175,6 +295,10 @@ class VoiceAlertService {
       if (this.activeTask !== task) return;
       if (watchdog) clearTimeout(watchdog);
       this.activeTask = null;
+      if (spoken && task.category === 'alert' && task.dedupKey) {
+        this.lastSpokenAt.set(task.dedupKey, Date.now());
+        this.lastAnnouncedDedupKey = task.dedupKey;
+      }
       task.resolve(spoken);
       this.emit({ speaking: false, failed });
       void this.pump();
@@ -186,12 +310,21 @@ class VoiceAlertService {
       const wordCount = spokenText.trim().split(/\s+/).length;
       watchdog = setTimeout(() => {
         if (this.activeTask === task) {
-          void Speech.stop().catch(() => undefined);
+          void this.driver.stop().catch(() => undefined);
           finish(false, true);
         }
       }, Math.min(90000, Math.max(15000, wordCount * 750)));
+      if (isDevLoggingEnabled()) {
+        console.debug('[BlindWalk][TTS] invoke', {
+          text: spokenText,
+          language: spokenLanguage,
+          priority: task.priority,
+          category: task.category,
+          dedupKey: task.dedupKey,
+        });
+      }
       try {
-        Speech.speak(spokenText, {
+        this.driver.speak(spokenText, {
           language: spokenLanguage,
           volume: task.settings.alertVolume,
           rate: RATE_MAP[task.settings.speechRate] ?? 1,
@@ -240,7 +373,7 @@ class VoiceAlertService {
     this.queue.splice(0).forEach((task) => task.resolve(false));
     this.stopping = true;
     try {
-      await Speech.stop();
+      await this.driver.stop();
     } catch {
       // Ignore stop errors when idle or when the native engine is unavailable.
     } finally {

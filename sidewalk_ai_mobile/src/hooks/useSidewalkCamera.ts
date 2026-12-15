@@ -39,6 +39,35 @@ import {
 const SNAPSHOT_INTERVAL_MS = 950;
 const GPS_REFRESH_INTERVAL_MS = 6000;
 
+const isDevLoggingEnabled = (): boolean =>
+  typeof __DEV__ !== 'undefined' && __DEV__;
+
+function mapNitroPixelFormat(pixelFormat: string | undefined): CameraFrameInput['pixelFormat'] {
+  switch (pixelFormat?.toUpperCase()) {
+    case 'RGB':
+      return 'rgb';
+    case 'BGRA':
+      return 'bgra';
+    case 'BGR':
+      return 'bgr';
+    case 'ARGB':
+      return 'argb';
+    case 'ABGR':
+      return 'abgr';
+    case 'RGBX':
+      return 'rgbx';
+    case 'BGRX':
+      return 'bgrx';
+    case 'XRGB':
+      return 'xrgb';
+    case 'XBGR':
+      return 'xbgr';
+    case 'RGBA':
+    default:
+      return 'rgba';
+  }
+}
+
 export function useSidewalkCamera(settings: AppSettings) {
   const settingsRef = useRef(settings);
   useEffect(() => {
@@ -71,6 +100,12 @@ export function useSidewalkCamera(settings: AppSettings) {
   const directionalEngineRef = useRef(new DirectionalDecisionEngine());
   const announcementGateRef = useRef(new GuidanceAnnouncementGate());
   const pendingGuidanceKeysRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    announcementGateRef.current.reset();
+    pendingGuidanceKeysRef.current.clear();
+    voiceAlertService.clearAlertCooldowns();
+  }, [settings.language]);
 
   const gpsRef = useRef<GpsCoordinates | null>(null);
   const lastGpsReadRef = useRef<number>(0);
@@ -130,6 +165,8 @@ export function useSidewalkCamera(settings: AppSettings) {
       setLatestDetection(null);
       directionalEngineRef.current.reset();
       announcementGateRef.current.reset();
+      pendingGuidanceKeysRef.current.clear();
+      voiceAlertService.clearAlertCooldowns();
       setGuidance(createInactiveGuidance());
       setIsPaused(false);
       setIsDetecting(false);
@@ -190,7 +227,7 @@ export function useSidewalkCamera(settings: AppSettings) {
             frameInput = {
               width: snapshot.width,
               height: snapshot.height,
-              pixelFormat: rawData.pixelFormat === 'RGB' ? 'rgb' : 'rgba',
+              pixelFormat: mapNitroPixelFormat(rawData.pixelFormat),
               timestampMs: Date.now(),
               rotationDegrees: 0,
               rawBytes: new Uint8Array(rawData.buffer),
@@ -221,32 +258,77 @@ export function useSidewalkCamera(settings: AppSettings) {
           setLatestDetection(outcome.primaryAlert);
           const nextGuidance = directionalEngineRef.current.update(
             outcome.detections,
-            snapshot.width,
-            snapshot.height,
+            outcome.frameWidth,
+            outcome.frameHeight,
             outcome.engineConnected
           );
           setGuidance(nextGuidance);
-          if (announcementGateRef.current.shouldAnnounce(
+
+          const currentSettings = settingsRef.current;
+          const gateDecision = announcementGateRef.current.evaluate(
             nextGuidance,
             voiceAlertService.isSpeechEnabled,
-            settingsRef.current.voiceAlertsEnabled
-          ) && nextGuidance.priority) {
-            const currentSettings = settingsRef.current;
-            const message = getDirectionalGuidanceCopy(nextGuidance, currentSettings.language);
-            const englishMessage = getDirectionalGuidanceCopy(nextGuidance, 'en-IN');
-            const announcementKey = nextGuidance.announcementKey;
-            if (announcementKey && !pendingGuidanceKeysRef.current.has(announcementKey)) {
-              pendingGuidanceKeysRef.current.add(announcementKey);
+            currentSettings.voiceAlertsEnabled
+          );
+          const message = getDirectionalGuidanceCopy(nextGuidance, currentSettings.language);
+          const englishMessage = getDirectionalGuidanceCopy(nextGuidance, 'en-IN');
+          const tamilMessage = getDirectionalGuidanceCopy(nextGuidance, 'ta-IN');
+          const announcementKey = nextGuidance.announcementKey;
+          const languageScopedKey = announcementKey
+            ? `${currentSettings.language}:${announcementKey}`
+            : null;
+          const isGenericStatus = !nextGuidance.primaryObject && (
+            nextGuidance.kind === 'NO_OBSTACLES' ||
+            nextGuidance.kind === 'UNCERTAIN_STOP' ||
+            nextGuidance.kind === 'ASSESSING'
+          );
+
+          if (isDevLoggingEnabled() && (outcome.detections.length > 0 || !gateDecision.announce)) {
+            console.debug('[BlindWalk][Guidance]', {
+              kind: nextGuidance.kind,
+              priority: nextGuidance.priority,
+              imageDimensions: { width: outcome.frameWidth, height: outcome.frameHeight },
+              zones: {
+                LEFT: nextGuidance.zones.LEFT.status,
+                CENTRE: nextGuidance.zones.CENTRE.status,
+                RIGHT: nextGuidance.zones.RIGHT.status,
+              },
+              primaryObject: nextGuidance.primaryObject
+                ? {
+                  class: nextGuidance.primaryObject.objectName,
+                  confidence: Number(nextGuidance.primaryObject.confidence.toFixed(3)),
+                  spatialZone: nextGuidance.primaryObject.direction,
+                  proximity: nextGuidance.primaryObject.proximity,
+                }
+                : null,
+              englishAnnouncement: englishMessage,
+              tamilAnnouncement: tamilMessage,
+              willAnnounce: gateDecision.announce,
+              gateReason: gateDecision.reason,
+            });
+          }
+
+          if (gateDecision.announce && nextGuidance.priority && languageScopedKey) {
+            if (pendingGuidanceKeysRef.current.has(languageScopedKey)) {
+              if (isDevLoggingEnabled()) {
+                console.debug('[BlindWalk][TTS] suppressed', {
+                  key: languageScopedKey,
+                  reason: 'already-pending-in-flight',
+                });
+              }
+            } else {
+              pendingGuidanceKeysRef.current.add(languageScopedKey);
               void voiceAlertService.speakAlert(
                 message,
                 nextGuidance.priority,
                 currentSettings,
-                announcementKey,
-                englishMessage
+                languageScopedKey,
+                englishMessage,
+                { isGenericStatus }
               ).then((spoken) => {
                 if (spoken) announcementGateRef.current.markAnnounced(nextGuidance);
               }).finally(() => {
-                pendingGuidanceKeysRef.current.delete(announcementKey);
+                pendingGuidanceKeysRef.current.delete(languageScopedKey);
               });
             }
           }
@@ -280,7 +362,7 @@ export function useSidewalkCamera(settings: AppSettings) {
         clearInterval(timer);
       }
     };
-  }, [hasPermission, isDetecting, isPaused, rearDevice, refreshGps]);
+  }, [hasPermission, isDetecting, isPaused, rearDevice, refreshGps, settings.aiInferenceMode]);
 
   const startDetection = useCallback(async (suppressAnnouncement = false): Promise<CameraActionResult> => {
     if (isDetecting && !isPaused) return { ok: true };
@@ -300,6 +382,8 @@ export function useSidewalkCamera(settings: AppSettings) {
     setEngineError(null);
     directionalEngineRef.current.reset();
     announcementGateRef.current.reset();
+    pendingGuidanceKeysRef.current.clear();
+    voiceAlertService.clearAlertCooldowns();
     setGuidance(createInactiveGuidance());
     const active = getActiveAIDetectionEngine();
     try {
@@ -325,7 +409,8 @@ export function useSidewalkCamera(settings: AppSettings) {
       await voiceAlertService.speakResponse(
         copy.walkingStarted,
         settings,
-        english.walkingStarted
+        english.walkingStarted,
+        { isGenericStatus: true }
       );
     }
     return { ok: true };
@@ -338,6 +423,8 @@ export function useSidewalkCamera(settings: AppSettings) {
     setLatestDetection(null);
     directionalEngineRef.current.reset();
     announcementGateRef.current.reset();
+    pendingGuidanceKeysRef.current.clear();
+    voiceAlertService.clearAlertCooldowns();
     setGuidance(createInactiveGuidance());
     setStatus('IDLE');
     await voiceAlertService.stop();
@@ -354,6 +441,8 @@ export function useSidewalkCamera(settings: AppSettings) {
     setStatus('PAUSED');
     directionalEngineRef.current.reset();
     announcementGateRef.current.reset();
+    pendingGuidanceKeysRef.current.clear();
+    voiceAlertService.clearAlertCooldowns();
     setGuidance(createInactiveGuidance());
     if (!suppressAnnouncement) {
       const copy = getVoiceCopy(settings.language);

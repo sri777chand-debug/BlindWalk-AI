@@ -16,6 +16,7 @@
     "src/ai/directionalDecisionEngine.ts",
     "src/ai/yoloPostprocess.ts",
     "src/ai/mockTestFixtures.ts",
+    "src/services/ttsService.ts",
     "src/voice/VoiceLanguage.ts",
     "src/voice/VoiceCommandProcessor.ts",
     "src/voice/locales/en-IN.ts",
@@ -23,6 +24,7 @@
     "src/voice/locales/index.ts",
     "tests/aiIntegration.test.ts",
     "tests/directionalDecisionEngine.test.ts",
-    "tests/voiceCommandProcessor.test.ts"
+    "tests/voiceCommandProcessor.test.ts",
+    "tests/voiceGuidancePipeline.test.ts"
   ]
 }

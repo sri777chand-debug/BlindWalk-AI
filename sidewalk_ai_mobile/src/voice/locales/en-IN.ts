@@ -47,6 +47,13 @@ export const enIN = {
   obstacleOnRightMoveLeft: 'An obstacle is detected on your right. The left side appears clearer in the camera view. Move left only if you can confirm it is safe from your surroundings.',
   criticalHazardOnSide: (objectName: string, side: string) =>
     `Critical ${objectName} detected on your ${side}. Stop immediately while I assess the surrounding camera zones.`,
+  detectedObjectAt: (objectName: string, position: string) =>
+    `${objectName} detected ${position}.`,
+  multipleObstaclesDetected: () => 'Multiple obstacles detected ahead.',
+  moveOnlyIfSafe: (direction: string) =>
+    `Move ${direction} only if you can confirm it is safe from your surroundings.`,
+  stopWalking: 'Stop.',
+  stopImmediately: 'Stop immediately.',
   noObjectsInDirection: (direction: string) =>
     `No objects are detected ${direction} in the current camera view. This does not mean the path is clear.`,
   objectsInDirection: (direction: string, objects: string) =>
