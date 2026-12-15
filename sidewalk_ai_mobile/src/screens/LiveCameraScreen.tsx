@@ -13,12 +13,14 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Camera } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { AccessibleButton } from '../components/AccessibleButton';
+import { BottomNavBar } from '../components/BottomNavBar';
+import { BurgundyGradient, FadeSlideIn } from '../components/BurgundySurface';
 import { DetectionOverlay } from '../components/DetectionOverlay';
 import { DirectionIndicator } from '../components/DirectionIndicator';
 import { useAppSettings } from '../context/SettingsContext';
 import { useSidewalkCamera } from '../hooks/useSidewalkCamera';
 import { RootStackParamList } from '../navigation/types';
-import { Colors, Spacing, Typography } from '../theme/theme';
+import { Colors, Spacing, TouchTargets, Typography } from '../theme/theme';
 import { DetectionEngineStatus } from '../types/detection';
 import { VoiceCompanionPanel } from '../components/VoiceCompanionPanel';
 import { useVoiceAssistant } from '../voice/VoiceAssistantContext';
@@ -27,7 +29,10 @@ import { voiceAlertService } from '../services/ttsService';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LiveCamera'>;
 
-function formatStatusLabel(status: DetectionEngineStatus): string {
+function formatStatusLabel(status: DetectionEngineStatus, isPaused: boolean): string {
+  if (isPaused && status === 'IDLE') {
+    return 'DETECTION PAUSED';
+  }
   switch (status) {
     case 'SCANNING':
       return 'SCANNING SIDEWALK';
@@ -155,143 +160,169 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
         <VoiceCompanionPanel />
 
         {/* Status Banner */}
-        <View
-          accessible
-          accessibilityLiveRegion="polite"
-          style={[
-            styles.statusBanner,
-            status === 'OBSTACLE_DETECTED'
-              ? styles.statusAlert
-              : status === 'PERMISSION_DENIED' || status === 'MODEL_LOAD_ERROR'
-                ? styles.statusCritical
-                : styles.statusNormal,
-          ]}
-        >
-          <Ionicons
-            name={
-              status === 'OBSTACLE_DETECTED' || status === 'MODEL_LOAD_ERROR'
-                ? 'warning'
-                : isDetecting && !isPaused
-                  ? 'radio-button-on'
-                  : 'shield-checkmark'
-            }
-            size={22}
-            color={Colors.textPrimary}
-          />
-          <View style={styles.statusTextWrap}>
-            <Text
-              style={[
-                styles.statusTitle,
-                { fontSize: Typography.body * fontScale },
-              ]}
-            >
-              {formatStatusLabel(status)}
-            </Text>
-            <Text style={styles.statusSub}>
-              AI: {engineName} ({engineConnected ? 'Active' : 'Standby'})
-            </Text>
-            <Text style={styles.statusSub}>{gpsStatusMessage}</Text>
-            {engineError ? (
-              <Text style={styles.errorText}>{engineError}</Text>
-            ) : null}
-          </View>
-        </View>
-
-        {/* Rear Camera Preview + Reserved Bounding Box Overlay */}
-        <View style={styles.cameraContainer} onLayout={handlePreviewLayout}>
-          {!hasPermission ? (
-            <View style={styles.permissionBox}>
-              <Ionicons name="camera-outline" size={48} color={Colors.accentCyan} />
+        <FadeSlideIn delay={0}>
+          <View
+            accessible
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.statusBanner,
+              status === 'OBSTACLE_DETECTED'
+                ? styles.statusAlert
+                : status === 'PERMISSION_DENIED' || status === 'MODEL_LOAD_ERROR'
+                  ? styles.statusCritical
+                  : isDetecting && !isPaused
+                    ? styles.statusScanning
+                    : styles.statusNormal,
+            ]}
+          >
+            <View style={styles.statusIconBox}>
+              <Ionicons
+                name={
+                  status === 'OBSTACLE_DETECTED' || status === 'MODEL_LOAD_ERROR'
+                    ? 'warning'
+                    : isDetecting && !isPaused
+                      ? 'radio-button-on'
+                      : isPaused
+                        ? 'pause-circle'
+                        : 'shield-checkmark'
+                }
+                size={22}
+                color={Colors.textPrimary}
+              />
+            </View>
+            <View style={styles.statusTextWrap}>
               <Text
                 style={[
-                  styles.permissionTitle,
-                  { fontSize: Typography.sectionTitle * fontScale },
-                ]}
-              >
-                {permissionDeniedExplicitly
-                  ? 'Camera Permission Required'
-                  : 'Allow Rear Camera Access'}
-              </Text>
-              <Text
-                style={[
-                  styles.permissionBody,
+                  styles.statusTitle,
                   { fontSize: Typography.body * fontScale },
                 ]}
               >
-                Sidewalk AI uses the smartphone rear camera to detect obstacles ahead.
-                No video is recorded or uploaded.
+                {formatStatusLabel(status, isPaused)}
               </Text>
-              <View style={styles.permissionActions}>
-                <AccessibleButton
-                  title="Grant Camera Permission"
-                  iconName="checkmark-circle"
-                  variant="primary"
-                  onPress={handleRequestPermission}
-                />
-                {permissionDeniedExplicitly ? (
-                  <AccessibleButton
-                    title="Open Android Settings"
-                    iconName="settings"
-                    variant="outline"
-                    onPress={openSystemSettings}
+              <Text style={styles.statusSub}>
+                AI: {engineName} ({engineConnected ? 'Active' : 'Standby'})
+              </Text>
+              <Text style={styles.statusSub}>{gpsStatusMessage}</Text>
+              {engineError ? (
+                <Text style={styles.errorText}>{engineError}</Text>
+              ) : null}
+            </View>
+          </View>
+        </FadeSlideIn>
+
+        {/* Rear Camera Preview + Reserved Bounding Box Overlay */}
+        <FadeSlideIn delay={50}>
+          <View
+            style={[
+              styles.cameraContainer,
+              isDetecting && !isPaused && styles.cameraContainerActive,
+            ]}
+            onLayout={handlePreviewLayout}
+          >
+            {!hasPermission ? (
+              <View style={styles.permissionBox}>
+                <View style={styles.permissionIcon}>
+                  <Ionicons
+                    name="camera-outline"
+                    size={36}
+                    color={Colors.softRose}
                   />
-                ) : null}
+                </View>
+                <Text
+                  style={[
+                    styles.permissionTitle,
+                    { fontSize: Typography.sectionTitle * fontScale },
+                  ]}
+                >
+                  {permissionDeniedExplicitly
+                    ? 'Camera Permission Required'
+                    : 'Allow Rear Camera Access'}
+                </Text>
+                <Text
+                  style={[
+                    styles.permissionBody,
+                    { fontSize: Typography.body * fontScale },
+                  ]}
+                >
+                  BlindWalk AI uses the smartphone rear camera to detect obstacles
+                  ahead. No video is recorded or uploaded.
+                </Text>
+                <View style={styles.permissionActions}>
+                  <AccessibleButton
+                    title="Grant Camera Permission"
+                    iconName="checkmark-circle"
+                    variant="primary"
+                    onPress={handleRequestPermission}
+                  />
+                  {permissionDeniedExplicitly ? (
+                    <AccessibleButton
+                      title="Open Android Settings"
+                      iconName="settings"
+                      variant="outline"
+                      onPress={openSystemSettings}
+                    />
+                  ) : null}
+                </View>
               </View>
-            </View>
-          ) : !rearDevice ? (
-            <View style={styles.permissionBox}>
-              <Ionicons name="alert-circle" size={48} color={Colors.warningBorder} />
-              <Text style={styles.permissionTitle}>Rear Camera Not Found</Text>
-              <Text style={styles.permissionBody}>
-                No physical rear camera was reported on this device or emulator.
-              </Text>
-            </View>
-          ) : (
-            <Camera
-              ref={cameraRef}
-              style={StyleSheet.absoluteFill}
-              device={rearDevice}
-              isActive={cameraIsActive}
-              implementationMode="compatible"
-              onStarted={() => {
-                setCameraPreviewStarted(false);
-                setCameraPreviewError(null);
-              }}
-              onStopped={() => setCameraPreviewStarted(false)}
-              onPreviewStarted={() => {
-                setCameraPreviewStarted(true);
-                setCameraPreviewError(null);
-              }}
-              onPreviewStopped={() => setCameraPreviewStarted(false)}
-              onError={(error) => {
-                setCameraPreviewStarted(false);
-                setCameraPreviewError(error.message);
-              }}
+            ) : !rearDevice ? (
+              <View style={styles.permissionBox}>
+                <Ionicons
+                  name="alert-circle"
+                  size={44}
+                  color={Colors.warningBorder}
+                />
+                <Text style={styles.permissionTitle}>Rear Camera Not Found</Text>
+                <Text style={styles.permissionBody}>
+                  No physical rear camera was reported on this device or emulator.
+                </Text>
+              </View>
+            ) : (
+              <Camera
+                ref={cameraRef}
+                style={StyleSheet.absoluteFill}
+                device={rearDevice}
+                isActive={cameraIsActive}
+                implementationMode="compatible"
+                onStarted={() => {
+                  setCameraPreviewStarted(false);
+                  setCameraPreviewError(null);
+                }}
+                onStopped={() => setCameraPreviewStarted(false)}
+                onPreviewStarted={() => {
+                  setCameraPreviewStarted(true);
+                  setCameraPreviewError(null);
+                }}
+                onPreviewStopped={() => setCameraPreviewStarted(false)}
+                onError={(error) => {
+                  setCameraPreviewStarted(false);
+                  setCameraPreviewError(error.message);
+                }}
+              />
+            )}
+
+            {cameraPreviewError ? (
+              <View pointerEvents="none" style={styles.previewStatusBadge}>
+                <Text style={styles.previewStatusText} accessibilityLiveRegion="assertive">
+                  Camera preview failed: {cameraPreviewError}
+                </Text>
+              </View>
+            ) : cameraIsActive && !cameraPreviewStarted ? (
+              <View pointerEvents="none" style={styles.previewStatusBadge}>
+                <Text style={styles.previewStatusText} accessibilityLiveRegion="polite">
+                  Starting rear camera preview…
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Bounding-Box & LEFT/CENTRE/RIGHT Overlay */}
+            <DetectionOverlay
+              detections={detections}
+              containerWidth={previewSize.width}
+              containerHeight={previewSize.height}
+              showRegionGuides={true}
             />
-          )}
-
-          {cameraPreviewError ? (
-            <View pointerEvents="none" style={styles.previewStatusBadge}>
-              <Text style={styles.previewStatusText} accessibilityLiveRegion="assertive">
-                Camera preview failed: {cameraPreviewError}
-              </Text>
-            </View>
-          ) : cameraIsActive && !cameraPreviewStarted ? (
-            <View pointerEvents="none" style={styles.previewStatusBadge}>
-              <Text style={styles.previewStatusText} accessibilityLiveRegion="polite">
-                Starting rear camera preview…
-              </Text>
-            </View>
-          ) : null}
-
-          {/* Bounding-Box & LEFT/CENTRE/RIGHT Overlay */}
-          <DetectionOverlay
-            detections={detections}
-            containerWidth={previewSize.width}
-            containerHeight={previewSize.height}
-            showRegionGuides={true}
-          />
-        </View>
+          </View>
+        </FadeSlideIn>
 
         {/* Obstacle Direction Bar (LEFT | CENTRE | RIGHT) */}
         <View style={styles.sectionCard}>
@@ -301,7 +332,7 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
               { fontSize: Typography.body * fontScale },
             ]}
           >
-            Obstacle Direction
+            Positioning Indicator
           </Text>
           <DirectionIndicator activeDirection={activeDirection} zones={guidance.zones} />
           <Text style={styles.obstacleMeta}>
@@ -345,14 +376,24 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
 
         {/* Latest Obstacle Info Card */}
         <View style={styles.sectionCard}>
-          <Text
-            style={[
-              styles.sectionLabel,
-              { fontSize: Typography.body * fontScale },
-            ]}
-          >
-            Detected Obstacle Information
-          </Text>
+          <View style={styles.cardTitleRow}>
+            <Text
+              style={[
+                styles.sectionLabel,
+                { fontSize: Typography.body * fontScale },
+              ]}
+            >
+              Detected Obstacle Information
+            </Text>
+            {latestDetection ? (
+              <View style={styles.confidenceBadge}>
+                <Text style={styles.confidenceBadgeText}>
+                  {Math.round(latestDetection.confidence * 100)}% CONFIDENCE
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
           {latestDetection ? (
             <View style={styles.obstacleInfo}>
               {latestDetection.isMockData ? (
@@ -371,7 +412,6 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
                 {latestDetection.objectName.replace(/_/g, ' ').toUpperCase()}
               </Text>
               <Text style={styles.obstacleMeta}>
-                Confidence: {Math.round(latestDetection.confidence * 100)}% •
                 Direction: {latestDetection.direction} • Proximity:{' '}
                 {latestDetection.proximity}
               </Text>
@@ -379,9 +419,11 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
                 Status: {latestDetection.warningStatus} • Backend:{' '}
                 {latestDetection.backendSyncStatus ?? 'local_only'}
               </Text>
-              <Text style={styles.obstacleMessage}>
-                {latestDetection.warningMessage}
-              </Text>
+              <BurgundyGradient variant="deepToRich" style={styles.warningPill}>
+                <Text style={styles.obstacleMessage}>
+                  {latestDetection.warningMessage}
+                </Text>
+              </BurgundyGradient>
               <AccessibleButton
                 title="Open Detection Result"
                 iconName="document-text"
@@ -395,40 +437,42 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
             </View>
           ) : (
             <Text style={styles.emptyInfo}>
-              Tap Start Detection to run live YOLO inference (On-Device ONNX or
-              Flask Server), or use the Mock UI Test button below to preview overlays.
+              Tap Start to run live YOLO inference (On-Device ONNX or Flask
+              Server), or use the Mock UI Test button below to preview overlays.
             </Text>
           )}
         </View>
 
-        {/* Primary Detection Controls */}
+        {/* Start / Pause / Stop Controls */}
         <View style={styles.controlsRow}>
           <AccessibleButton
             large
-            title="Start Detection"
+            title="Start"
             iconName="play"
             variant="primary"
             disabled={isDetecting}
-            style={styles.controlHalf}
+            style={styles.controlThird}
             onPress={handleTouchStart}
           />
           <AccessibleButton
             large
-            title="Stop Detection"
+            title={isPaused ? 'Resume' : 'Pause'}
+            iconName={isPaused ? 'play' : 'pause'}
+            variant="secondary"
+            disabled={!isDetecting}
+            style={styles.controlThird}
+            onPress={() => (isPaused ? resumeDetection() : pauseDetection())}
+          />
+          <AccessibleButton
+            large
+            title="Stop"
             iconName="stop"
             variant="danger"
             disabled={!isDetecting && detections.length === 0}
-            style={styles.controlHalf}
-            onPress={stopDetection}
+            style={styles.controlThird}
+            onPress={() => stopDetection()}
           />
         </View>
-        <AccessibleButton
-          title={isPaused ? 'Resume Detection' : 'Pause Detection'}
-          iconName={isPaused ? 'play' : 'pause'}
-          variant="outline"
-          disabled={!isDetecting}
-          onPress={() => isPaused ? resumeDetection() : pauseDetection()}
-        />
 
         {/* Explicit UI-Testing Mock Trigger */}
         <AccessibleButton
@@ -439,6 +483,8 @@ export const LiveCameraScreen: React.FC<Props> = ({ navigation }) => {
           onPress={triggerMockUITest}
         />
       </ScrollView>
+
+      <BottomNavBar activeTab="LiveCamera" />
     </SafeAreaView>
   );
 };
@@ -458,12 +504,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     padding: Spacing.sm,
+    borderRadius: 16,
+    borderWidth: 1.5,
+  },
+  statusIconBox: {
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    borderWidth: 2,
+    backgroundColor: 'rgba(8, 8, 8, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   statusNormal: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceElevated,
     borderColor: Colors.surfaceBorder,
+  },
+  statusScanning: {
+    backgroundColor: Colors.deepBurgundy,
+    borderColor: Colors.softRose,
   },
   statusAlert: {
     backgroundColor: Colors.warningBg,
@@ -479,25 +537,26 @@ const styles = StyleSheet.create({
   statusTitle: {
     color: Colors.textPrimary,
     fontWeight: '800',
+    letterSpacing: 0.4,
   },
   statusSub: {
     color: Colors.textSecondary,
-    fontSize: 13,
+    fontSize: 12,
     marginTop: 2,
   },
   errorText: {
-    color: '#FECACA',
+    color: '#FAD2DF',
     fontSize: 12,
     fontWeight: '700',
     marginTop: 4,
   },
   cameraContainer: {
-    height: 320,
-    borderRadius: 16,
+    height: 340,
+    borderRadius: TouchTargets.cardRadius,
     overflow: 'hidden',
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.backgroundSecondary,
     borderWidth: 2,
-    borderColor: Colors.accentCyan,
+    borderColor: Colors.surfaceBorder,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -510,7 +569,7 @@ const styles = StyleSheet.create({
   },
   previewStatusText: {
     color: Colors.textPrimary,
-    backgroundColor: 'rgba(6, 19, 37, 0.9)',
+    backgroundColor: 'rgba(8, 8, 8, 0.88)',
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'center',
@@ -518,10 +577,28 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
     borderRadius: 8,
   },
+  cameraContainerActive: {
+    borderColor: Colors.softRose,
+    shadowColor: Colors.roseBurgundy,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 6,
+  },
   permissionBox: {
     padding: Spacing.md,
     alignItems: 'center',
     gap: Spacing.sm,
+  },
+  permissionIcon: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Colors.burgundyTint,
+    borderWidth: 1,
+    borderColor: Colors.roseBurgundy,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   permissionTitle: {
     color: Colors.textPrimary,
@@ -538,16 +615,36 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   sectionCard: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.surfaceElevated,
     borderColor: Colors.surfaceBorder,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 16,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
   sectionLabel: {
-    color: Colors.accentCyan,
-    fontWeight: '700',
+    color: Colors.softRose,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+  },
+  confidenceBadge: {
+    backgroundColor: Colors.burgundyTint,
+    borderColor: Colors.roseBurgundy,
+    borderWidth: 1,
+    borderRadius: TouchTargets.pillRadius,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  confidenceBadgeText: {
+    color: Colors.textPrimary,
+    fontSize: 11,
+    fontWeight: '800',
   },
   obstacleInfo: {
     gap: Spacing.xs,
@@ -557,22 +654,22 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.mockBadgeBg,
     borderColor: Colors.mockBadgeBorder,
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
   mockPillText: {
-    color: '#E0E7FF',
-    fontSize: 12,
+    color: Colors.textPrimary,
+    fontSize: 11,
     fontWeight: '800',
   },
   obstacleName: {
     color: Colors.textPrimary,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   obstacleMeta: {
     color: Colors.textSecondary,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
   },
   zoneDetails: {
@@ -612,22 +709,28 @@ const styles = StyleSheet.create({
     fontSize: Typography.body,
     lineHeight: 22,
   },
+  warningPill: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.roseBurgundy,
+    padding: Spacing.sm,
+    marginVertical: 4,
+  },
   obstacleMessage: {
-    color: Colors.warningBorder,
-    fontSize: 16,
+    color: Colors.textPrimary,
+    fontSize: 15,
     fontWeight: '700',
-    marginBottom: Spacing.xs,
   },
   emptyInfo: {
-    color: Colors.textMuted,
-    fontSize: 15,
-    lineHeight: 22,
+    color: Colors.textSecondary,
+    fontSize: 14,
+    lineHeight: 21,
   },
   controlsRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
-  controlHalf: {
+  controlThird: {
     flex: 1,
   },
 });

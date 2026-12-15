@@ -3,6 +3,7 @@ import { HazardDetection } from '../types/detection';
 export type RootStackParamList = {
   Home: undefined;
   LiveCamera: undefined;
+  VoiceAssistant: undefined;
   DetectionResult: {
     detection: HazardDetection;
   };
@@ -10,4 +11,3 @@ export type RootStackParamList = {
   History: undefined;
   AccessibilityMap: undefined;
 };
-

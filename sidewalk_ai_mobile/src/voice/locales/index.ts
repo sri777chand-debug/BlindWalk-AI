@@ -3,7 +3,7 @@ import {
   MIN_GUIDANCE_CONFIDENCE,
   type DirectionalGuidance,
 } from '../../ai/directionalDecisionEngine';
-import type { VoiceLanguage } from '../VoiceLanguage';
+import { normalizeVoiceLanguage, type VoiceLanguage } from '../VoiceLanguage';
 import { enIN } from './en-IN';
 import { taIN } from './ta-IN';
 
@@ -14,22 +14,23 @@ export const voiceLocales = {
 
 export type VoiceCopy = typeof enIN;
 
-export function getVoiceCopy(language: VoiceLanguage): VoiceCopy {
-  return voiceLocales[language] as VoiceCopy;
+export function getVoiceCopy(language: VoiceLanguage | string): VoiceCopy {
+  return voiceLocales[normalizeVoiceLanguage(language)] as VoiceCopy;
 }
 
 export function getDirectionalGuidanceCopy(
   guidance: DirectionalGuidance,
-  language: VoiceLanguage
+  language: VoiceLanguage | string
 ): string {
-  const copy = getVoiceCopy(language);
+  const normalizedLanguage = normalizeVoiceLanguage(language);
+  const copy = getVoiceCopy(normalizedLanguage);
   const fallback = () => {
     if (guidance.kind === 'CRITICAL_HAZARD_STOP' && guidance.criticalHazardZone) {
       const zone = guidance.criticalHazardZone;
-      const side = language === 'ta-IN'
+      const side = normalizedLanguage === 'ta-IN'
         ? zone === 'LEFT' ? 'இடது' : 'வலது'
         : zone === 'LEFT' ? 'left side' : 'right side';
-      return copy.criticalHazardOnSide(language === 'ta-IN' ? 'தடை' : 'hazard', side);
+      return copy.criticalHazardOnSide(normalizedLanguage === 'ta-IN' ? 'தடை' : 'hazard', side);
     }
     if (guidance.kind === 'MOVE_RIGHT_IF_SAFE' && guidance.zones.CENTRE.status === 'CLEAR_IN_VIEW') {
       return copy.obstacleOnLeftMoveRight;
@@ -46,8 +47,8 @@ export function getDirectionalGuidanceCopy(
     return fallback();
   }
 
-  const objectName = localizeGuidanceObjectName(object.objectName, language);
-  const position = language === 'ta-IN'
+  const objectName = localizeGuidanceObjectName(object.objectName, normalizedLanguage);
+  const position = normalizedLanguage === 'ta-IN'
     ? object.direction === 'LEFT' ? 'உங்கள் இடது பக்கத்தில்'
       : object.direction === 'RIGHT' ? 'உங்கள் வலது பக்கத்தில்' : 'நேராக முன்னால்'
     : object.direction === 'LEFT' ? 'on your left'
@@ -63,7 +64,7 @@ export function getDirectionalGuidanceCopy(
     guidance.kind === 'DANGER_STOP' || guidance.kind === 'UNCERTAIN_STOP') {
     message += ` ${copy.stopWalking}`;
   } else if (guidance.recommendation) {
-    const direction = language === 'ta-IN'
+    const direction = normalizedLanguage === 'ta-IN'
       ? guidance.recommendation === 'LEFT' ? 'இடப்பக்கம்' : 'வலப்பக்கம்'
       : guidance.recommendation.toLocaleLowerCase();
     message += ` ${copy.moveOnlyIfSafe(direction)}`;
@@ -110,16 +111,18 @@ const TAMIL_OBJECT_NAMES: Record<string, string> = {
 
 export function localizeObjectName(
   objectName: string,
-  language: VoiceLanguage
+  language: VoiceLanguage | string
 ): string {
-  if (language === 'en-IN') return objectName.replace(/[_-]+/g, ' ');
+  const normalizedLanguage = normalizeVoiceLanguage(language);
+  if (normalizedLanguage === 'en-IN') return objectName.replace(/[_-]+/g, ' ');
   const key = objectName.toLocaleLowerCase().trim().replace(/[ -]+/g, '_');
   return TAMIL_OBJECT_NAMES[key] ?? 'ஒரு பொருள்';
 }
 
-function localizeGuidanceObjectName(objectName: string, language: VoiceLanguage): string {
+function localizeGuidanceObjectName(objectName: string, language: VoiceLanguage | string): string {
+  const normalizedLanguage = normalizeVoiceLanguage(language);
   const readable = objectName.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
-  if (language === 'en-IN') {
+  if (normalizedLanguage === 'en-IN') {
     return readable.replace(/\b\w/g, (letter) => letter.toLocaleUpperCase());
   }
   const key = readable.toLocaleLowerCase().replace(/[ -]+/g, '_');
@@ -129,10 +132,11 @@ function localizeGuidanceObjectName(objectName: string, language: VoiceLanguage)
 
 export function localizeHazardWarning(
   detection: HazardDetection,
-  language: VoiceLanguage
+  language: VoiceLanguage | string
 ): string {
-  if (language === 'en-IN') return detection.warningMessage;
-  const name = localizeObjectName(detection.objectName, language);
+  const normalizedLanguage = normalizeVoiceLanguage(language);
+  if (normalizedLanguage === 'en-IN') return detection.warningMessage;
+  const name = localizeObjectName(detection.objectName, normalizedLanguage);
   const direction =
     detection.direction === 'LEFT'
       ? 'உங்கள் இடது பக்கத்தில்'

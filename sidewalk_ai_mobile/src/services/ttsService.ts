@@ -70,9 +70,14 @@ class VoiceAlertService {
   private speechEnabled = true;
   private hasAnnouncedTamilFallback = false;
   private availableVoices: Speech.Voice[] | null = null;
+  private lastMessage = '';
 
   private get driver(): SpeechDriver {
     return this.speechDriverOverride ?? getExpoSpeechDriver();
+  }
+
+  getLastAnnouncement(): string {
+    return this.lastMessage;
   }
 
   setSpeechDriverForTesting(driver?: SpeechDriver): void {
@@ -90,6 +95,7 @@ class VoiceAlertService {
     this.speechEnabled = true;
     this.hasAnnouncedTamilFallback = false;
     this.availableVoices = null;
+    this.lastMessage = '';
   }
 
   clearAlertCooldowns(): void {
@@ -323,6 +329,7 @@ class VoiceAlertService {
           dedupKey: task.dedupKey,
         });
       }
+      this.lastMessage = spokenText.trim();
       try {
         this.driver.speak(spokenText, {
           language: spokenLanguage,

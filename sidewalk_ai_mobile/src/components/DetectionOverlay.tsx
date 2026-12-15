@@ -22,11 +22,11 @@ interface DetectionOverlayProps {
 function getBoxBorderColor(status: HazardDetection['warningStatus']): string {
   switch (status) {
     case 'CRITICAL':
-      return Colors.criticalBorder;
+      return Colors.softRose;
     case 'WARNING':
       return Colors.warningBorder;
     default:
-      return Colors.accentCyan;
+      return Colors.roseBurgundy;
   }
 }
 
@@ -110,39 +110,41 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: 'rgba(192, 74, 112, 0.35)',
   },
   guideLabelsRow: {
     flexDirection: 'row',
     justifyContent: 'space-around',
-    paddingTop: 8,
+    paddingTop: 10,
   },
   guideLabel: {
-    color: '#FFFFFF',
-    backgroundColor: 'rgba(6, 19, 37, 0.65)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1,
+    color: Colors.textPrimary,
+    backgroundColor: 'rgba(8, 8, 8, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(192, 74, 112, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    overflow: 'hidden',
   },
   bbox: {
     position: 'absolute',
-    borderWidth: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
+    borderWidth: 2.5,
+    borderRadius: 10,
+    backgroundColor: 'rgba(158, 35, 75, 0.14)',
   },
   labelPill: {
     alignSelf: 'flex-start',
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderBottomRightRadius: 6,
+    borderBottomRightRadius: 8,
   },
   labelText: {
-    color: '#061325',
+    color: '#080808',
     fontSize: 12,
     fontWeight: '800',
   },
 });
-

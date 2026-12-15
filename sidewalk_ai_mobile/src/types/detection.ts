@@ -87,14 +87,23 @@ export interface HazardDetection {
   isMockData: boolean;
 }
 
+export type AppLanguage =
+  | VoiceLanguage
+  | 'en-US'
+  | 'en-GB'
+  | 'es-ES'
+  | 'hi-IN'
+  | 'fr-FR';
+
 export interface AppSettings {
   voiceAlertsEnabled: boolean;
   alertVolume: number; // 0.0 to 1.0
-  language: VoiceLanguage;
+  language: AppLanguage;
   speechRate: 'slow' | 'normal' | 'fast';
   highContrastBorders: boolean;
   largeTextMode: boolean;
   hapticFeedbackEnabled: boolean;
+  reducedMotion?: boolean;
   aiInferenceMode: AIInferenceMode;
   autoReportToBackend: boolean;
   emergencyContactPhone: string;
@@ -108,6 +117,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   highContrastBorders: true,
   largeTextMode: false,
   hapticFeedbackEnabled: true,
+  reducedMotion: false,
   aiInferenceMode: 'auto',
   autoReportToBackend: true,
   emergencyContactPhone: '',
