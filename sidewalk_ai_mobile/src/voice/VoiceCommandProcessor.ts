@@ -68,24 +68,53 @@ export function classifyVoiceCommand(
     'பேசத் தொடங்கு', 'உதவியாளரை மீண்டும் பேசச் செய்',
   ])) return { type: 'resumeSpeaking' };
 
-  const cancelPhrases = ['cancel', 'stop emergency', 'no', 'no thanks', "don't", 'வேண்டாம்', 'இல்லை', 'ரத்து', 'நிறுத்து'];
+  const cancelPhrases = [
+    'cancel', 'stop emergency', 'stop', 'no', 'no thanks', 'no way',
+    "don't", 'do not', 'never mind', 'abort', 'nope',
+    'வேண்டாம்', 'இல்லை', 'ரத்து', 'நிறுத்து',
+  ];
   const affirmativePhrases = ['yes', 'confirm', 'ஆம்', 'ஆமாம்', 'சரி', 'தொடர்'];
   if (emergencyStage && matchesAny(text, cancelPhrases)) {
     return { type: 'cancelEmergency' };
   }
-  if (emergencyStage === 'confirm-help' && matchesAny(text, affirmativePhrases)) return { type: 'confirmEmergency' };
+  if (emergencyStage === 'confirm-help' && matchesAny(text, affirmativePhrases)) {
+    return { type: 'confirmEmergency' };
+  }
   if (emergencyStage === 'confirm-call' && matchesAny(text, [
-    ...affirmativePhrases, 'confirm call', 'call', 'அழைப்பை உறுதிசெய்', 'அழை', 'அழைக்கவும்',
-  ])) return { type: 'confirmCall' };
+    ...affirmativePhrases,
+    'confirm call',
+    'call emergency contact',
+    'call emergency',
+    'open dialer',
+    'அழைப்பை உறுதிசெய்',
+    'அழைக்கவும்',
+  ])) {
+    return { type: 'confirmCall' };
+  }
   if (emergencyStage === 'confirm-location' && matchesAny(text, [
-    'confirm location', 'share location', 'yes', 'இருப்பிடத்தை உறுதிசெய்', 'பகிர்', 'ஆம்',
-  ])) return { type: 'confirmLocation' };
+    'confirm location', 'share location', 'yes', 'confirm',
+    'இருப்பிடத்தை உறுதிசெய்', 'பகிர்', 'ஆம்',
+  ])) {
+    return { type: 'confirmLocation' };
+  }
   if (emergencyStage) return { type: 'unknown' };
 
-  if (matchesAny(text, [
-    'emergency', 'need help', 'help me', 'call my emergency contact',
-    'அவசரம்', 'உதவி வேண்டும்', 'எனக்கு உதவி', 'அவசர உதவி',
-  ])) return { type: 'emergency' };
+  const emergencyNegationPhrases = [
+    'no emergency', 'not an emergency', 'not emergency',
+    "don't need help", 'do not need help', 'no need help', 'no help',
+    'cancel emergency', 'stop emergency', 'never mind',
+    'அவசரம் இல்லை', 'உதவி வேண்டாம்',
+  ];
+  if (
+    !matchesAny(text, emergencyNegationPhrases) &&
+    matchesAny(text, [
+      'emergency', 'need help', 'help me',
+      'call my emergency contact', 'call emergency contact',
+      'அவசரம்', 'உதவி வேண்டும்', 'எனக்கு உதவி', 'அவசர உதவி', 'அவசர தொடர்பை அழை',
+    ])
+  ) {
+    return { type: 'emergency' };
+  }
 
   if (matchesAny(text, [
     'change language to tamil', 'switch to tamil', 'speak tamil', 'tamil language',
@@ -119,7 +148,12 @@ export function classifyVoiceCommand(
   if (matchesAny(text, ['speak faster', 'talk faster', 'speed up', 'வேகமாக பேசு', 'பேச்சை வேகமாக்கு'])) return { type: 'speakFaster' };
   if (matchesAny(text, ['increase volume', 'louder', 'volume up', 'ஒலியை அதிகரி', 'சத்தத்தை அதிகரி'])) return { type: 'increaseVolume' };
   if (matchesAny(text, ['decrease volume', 'quieter', 'volume down', 'ஒலியை குறை', 'சத்தத்தை குறை'])) return { type: 'decreaseVolume' };
-  if (matchesAny(text, ['help', 'what can i say', 'commands', 'உதவி', 'கட்டளைகள்'])) return { type: 'help' };
+  if (
+    !matchesAny(text, ["don't need help", 'do not need help', 'no need help', 'no help']) &&
+    matchesAny(text, ['help', 'what can i say', 'commands', 'உதவி', 'கட்டளைகள்'])
+  ) {
+    return { type: 'help' };
+  }
 
   return { type: 'unknown' };
 }
