@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, Linking, Platform, Share } from 'react-native';
+import { AppState, Platform, Share } from 'react-native';
 import {
   ExpoSpeechRecognitionModule,
 } from 'expo-speech-recognition';
@@ -23,9 +23,9 @@ import { AppSettings, HazardDetection } from '../types/detection';
 import { createInactiveGuidance } from '../ai/directionalDecisionEngine';
 import {
   classifyVoiceCommand,
-  EmergencyStage,
   VoiceIntent,
 } from './VoiceCommandProcessor';
+import { EmergencyVoiceFlowController } from './emergencyFlow';
 import {
   getDirectionalGuidanceCopy,
   getVoiceCopy,
@@ -77,7 +77,8 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
   const activationPromiseRef = useRef<Promise<boolean> | null>(null);
   const recoveryAttemptsRef = useRef(0);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const emergencyStageRef = useRef<EmergencyStage>(null);
+  const emergencyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emergencyFlowRef = useRef(new EmergencyVoiceFlowController());
   const cameraControlsRef = useRef<VoiceCameraControls | null>(null);
   const cameraControlsWaitersRef = useRef<CameraControlsWaiter[]>([]);
   const cameraSnapshotRef = useRef<VoiceCameraSnapshot>(INITIAL_CAMERA_SNAPSHOT);
@@ -239,101 +240,25 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       return;
     }
 
-    if (emergencyStageRef.current && intent.type === 'cancelEmergency') {
-      const stage = emergencyStageRef.current;
-      emergencyStageRef.current = null;
-      if (stage === 'confirm-location') {
-        await sayLocalized(
-          'Location sharing cancelled. No coordinates were shared. The phone call remains in the phone app.',
-          'இருப்பிடப் பகிர்வு ரத்து செய்யப்பட்டது. ஆயத்தொலைவுகள் பகிரப்படவில்லை. தொலைபேசி அழைப்பு தொலைபேசி செயலியில் உள்ளது.'
-        );
-      } else {
-        await saySimple('emergencyCancelled');
-      }
-      return;
-    }
-
-    if (emergencyStageRef.current === 'confirm-help') {
-      if (intent.type !== 'confirmEmergency') {
-        await sayLocalized(
-          'Please say yes to continue with emergency assistance, or cancel.',
-          'அவசர உதவியைத் தொடர ஆம் அல்லது ரத்து என்று சொல்லுங்கள்.'
-        );
-        return;
-      }
-      const phone = settingsRef.current.emergencyContactPhone.trim();
-      if (!phone) {
-        emergencyStageRef.current = null;
-        await saySimple('emergencyNoContact');
-        return;
-      }
-      emergencyStageRef.current = 'confirm-call';
-      await say(
-        copy.emergencyConfirmCall(phone),
-        english.emergencyConfirmCall(phone)
-      );
-      return;
-    }
-
-    if (emergencyStageRef.current === 'confirm-call') {
-      if (intent.type !== 'confirmCall') {
-        await sayLocalized(
-          'Say confirm call to open the dialer, or cancel.',
-          'அழைப்புத் திரையைத் திறக்க அழைப்பை உறுதிசெய் அல்லது ரத்து என்று சொல்லுங்கள்.'
-        );
-        return;
-      }
-      const phone = settingsRef.current.emergencyContactPhone.trim();
-      const dialNumber = phone.replace(/[\s().-]/g, '');
-      if (!/^\+?[0-9*#]+$/.test(dialNumber)) {
-        emergencyStageRef.current = null;
-        await sayLocalized(
-          'The configured emergency contact is not a valid phone number. Update it in settings. No call was started.',
-          'அமைத்த அவசரத் தொடர்பு எண் செல்லுபடியாகவில்லை. அமைப்புகளில் மாற்றவும். அழைப்பு தொடங்கப்படவில்லை.'
-        );
-        return;
-      }
-      try {
-        await Linking.openURL(`tel:${dialNumber}`);
-        emergencyStageRef.current = 'confirm-location';
-        await say(
-          `${copy.emergencyCallOpened} ${copy.emergencyConfirmLocation}`,
-          `${english.emergencyCallOpened} ${english.emergencyConfirmLocation}`
-        );
-      } catch {
-        emergencyStageRef.current = null;
-        await sayLocalized(
-          'I could not open the phone dialer. No call was placed.',
-          'தொலைபேசி அழைப்புத் திரையைத் திறக்க முடியவில்லை. அழைப்பு செய்யப்படவில்லை.'
-        );
-      }
-      return;
-    }
-
-    if (emergencyStageRef.current === 'confirm-location') {
-      if (intent.type !== 'confirmLocation') {
-        await sayLocalized(
-          'Say confirm location to open the sharing options, or cancel.',
-          'பகிர்வு விருப்பங்களைத் திறக்க இருப்பிடத்தை உறுதிசெய் அல்லது ரத்து என்று சொல்லுங்கள்.'
-        );
-        return;
-      }
-      emergencyStageRef.current = null;
+    const shareEmergencyLocation = async () => {
+      const activeLanguage = normalizeVoiceLanguage(settingsRef.current.language);
+      const activeCopy = getVoiceCopy(activeLanguage);
+      const activeEnglish = getVoiceCopy('en-IN');
       const result = await getCurrentGpsCoordinates(true);
       if (!result.coords) {
-        await saySimple('emergencyLocationUnavailable');
+        await say(activeCopy.emergencyLocationUnavailable, activeEnglish.emergencyLocationUnavailable);
         return;
       }
       const mapLink = `https://maps.google.com/?q=${result.coords.latitude},${result.coords.longitude}`;
-      const shareMessage = language === 'ta-IN'
+      const shareMessage = activeLanguage === 'ta-IN'
         ? `எனது தற்போதைய ஜி பி எஸ் இருப்பிடம்: அட்சரேகை ${result.coords.latitude.toFixed(5)}, தீர்க்கரேகை ${result.coords.longitude.toFixed(5)}. ${mapLink}`
         : `My current GPS location is latitude ${result.coords.latitude.toFixed(5)}, longitude ${result.coords.longitude.toFixed(5)}. ${mapLink}`;
       try {
         const shareResult = await Share.share({ title: 'BlindWalk AI emergency location', message: shareMessage });
         if (shareResult.action === Share.dismissedAction) {
-          await saySimple('emergencyLocationCancelled');
+          await say(activeCopy.emergencyLocationCancelled, activeEnglish.emergencyLocationCancelled);
         } else {
-          await saySimple('emergencyLocationShareOpened');
+          await say(activeCopy.emergencyLocationShareOpened, activeEnglish.emergencyLocationShareOpened);
         }
       } catch {
         await sayLocalized(
@@ -341,6 +266,15 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
           'இருப்பிடப் பகிர்வு திரையைத் திறக்க முடியவில்லை. இருப்பிடம் பகிரப்படவில்லை.'
         );
       }
+    };
+
+    const handledByEmergency = await emergencyFlowRef.current.handleIntent(intent, {
+      getSavedPhone: () => settingsRef.current.emergencyContactPhone,
+      getLanguage: () => normalizeVoiceLanguage(settingsRef.current.language),
+      say,
+      shareLocation: shareEmergencyLocation,
+    });
+    if (handledByEmergency) {
       return;
     }
 
@@ -589,10 +523,6 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       case 'help':
         await saySimple('help');
         return;
-      case 'emergency':
-        emergencyStageRef.current = 'confirm-help';
-        await saySimple('emergencyConfirm');
-        return;
       case 'confirmEmergency':
       case 'confirmCall':
       case 'confirmLocation':
@@ -631,12 +561,43 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
   const executeIntentRef = useRef(executeIntent);
   executeIntentRef.current = executeIntent;
 
+  const clearEmergencyTimeout = useCallback(() => {
+    if (emergencyTimeoutRef.current) {
+      clearTimeout(emergencyTimeoutRef.current);
+      emergencyTimeoutRef.current = null;
+    }
+  }, []);
+
+  const scheduleEmergencyTimeout = useCallback(() => {
+    clearEmergencyTimeout();
+    const activeStage = emergencyFlowRef.current.stage;
+    if (!activeStage) return;
+    const timeoutMs = activeStage === 'confirm-location' ? 45000 : 25000;
+    emergencyTimeoutRef.current = setTimeout(() => {
+      emergencyTimeoutRef.current = null;
+      if (processingRef.current || speakingRef.current) return;
+      void emergencyFlowRef.current.cancelOnTimeout({
+        getLanguage: () => normalizeVoiceLanguage(settingsRef.current.language),
+        say,
+      });
+    }, timeoutMs);
+  }, [clearEmergencyTimeout, say]);
+
   const processFinalTranscript = useCallback(async (transcript: string) => {
     const normalized = transcript.trim();
     if (!normalized || !enabledRef.current || processingRef.current) return;
     const now = Date.now();
-    if (normalized.toLowerCase() === lastCommandRef.current.transcript.toLowerCase() && now - lastCommandRef.current.at < 1800) return;
+    // Allow repeated confirmations (e.g. "yes" -> "yes") across two-step emergency stages.
+    const allowRepeatForEmergency = emergencyFlowRef.current.stage !== null;
+    if (
+      !allowRepeatForEmergency &&
+      normalized.toLowerCase() === lastCommandRef.current.transcript.toLowerCase() &&
+      now - lastCommandRef.current.at < 1800
+    ) {
+      return;
+    }
     lastCommandRef.current = { transcript: normalized, at: now };
+    clearEmergencyTimeout();
     setLastTranscript(normalized);
     setErrorMessage(null);
     processingRef.current = true;
@@ -652,7 +613,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
     }
 
     const language = normalizeVoiceLanguage(settingsRef.current.language);
-    const intent = classifyVoiceCommand(normalized, language, emergencyStageRef.current);
+    const intent = classifyVoiceCommand(normalized, language, emergencyFlowRef.current.stage);
     try {
       await executeIntentRef.current(intent);
     } catch {
@@ -661,6 +622,9 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       await say(current.unknownCommand, fallback.unknownCommand);
     } finally {
       processingRef.current = false;
+      if (emergencyFlowRef.current.stage) {
+        scheduleEmergencyTimeout();
+      }
       if (enabledRef.current) {
         setPhase(speakingRef.current ? 'SPEAKING' : 'LISTENING');
         if (!speakingRef.current) scheduleRecognitionRestart(350);
@@ -668,7 +632,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         setPhase(speakingRef.current ? 'SPEAKING' : 'IDLE');
       }
     }
-  }, [say, setPhase]);
+  }, [clearEmergencyTimeout, say, scheduleEmergencyTimeout, setPhase]);
   processTranscriptRef.current = (transcript) => { void processFinalTranscript(transcript); };
 
   const startRecognition = useCallback(() => {
@@ -873,6 +837,8 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       if (state !== 'active') {
         recognitionStartedRef.current = false;
         if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
+        clearEmergencyTimeout();
+        emergencyFlowRef.current.resetPendingCallConfirmation();
         try {
           ExpoSpeechRecognitionModule.abort();
         } catch {
@@ -886,6 +852,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
       listeners.forEach((listener) => listener.remove());
       unsubscribePlayback();
       appStateSubscription.remove();
+      clearEmergencyTimeout();
       if (restartTimerRef.current) clearTimeout(restartTimerRef.current);
       try {
         ExpoSpeechRecognitionModule.abort();
@@ -893,7 +860,7 @@ export const VoiceAssistantProvider: React.FC<PropsWithChildren> = ({ children }
         // Ignore cleanup errors.
       }
     };
-  }, [refreshVoicePermission, say, setPhase]);
+  }, [clearEmergencyTimeout, refreshVoicePermission, say, setPhase]);
 
   // Ask once on startup when needed, and start silently when permission was
   // already granted. Recognition must not wait for an announcement to finish.

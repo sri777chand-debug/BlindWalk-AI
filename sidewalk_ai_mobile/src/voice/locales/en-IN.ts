@@ -91,15 +91,25 @@ export const enIN = {
   languageTamil: 'Language set to Tamil, India.',
   emergencyConfirm:
     'Emergency assistance requested. Say yes to continue, or say cancel.',
+  emergencyAboutToContact: (phone: string) =>
+    `About to contact your saved emergency contact ${phone}. Say yes for the first confirmation, or say cancel.`,
   emergencyNoContact:
-    'No emergency contact is configured. Add a phone number in settings before using voice calling. No call or location was shared.',
+    'No emergency contact is saved. Add a valid phone number in settings before using voice calling. No call or location was shared.',
+  emergencyInvalidContact:
+    'The saved emergency contact is not a valid phone number. Update it in settings. No call was started.',
   emergencyConfirmCall: (phone: string) =>
-    `Your configured emergency contact is ${phone}. Say confirm call to open the phone dialer, or say cancel.`,
+    `First confirmation received. Please confirm a second time to open the phone dialer for ${phone}. Say confirm call or yes to proceed, or say cancel.`,
   emergencyConfirmLocation:
     'The phone dialer was opened. Review the number and place the call there. Do you also want to share your current GPS coordinates? Say confirm location or cancel.',
   emergencyCallOpened:
-    'The phone dialer is open with your configured contact. Check the number and complete the call in the phone app.',
+    'The phone dialer is open with your saved emergency contact. Check the number and complete the call in the phone app.',
+  emergencyDialerUnavailable:
+    'I could not open the phone dialer on this device. No call was placed.',
   emergencyCancelled: 'Emergency assistance cancelled. No call or location was shared.',
+  emergencyNotConfirmedCancelled:
+    'Emergency call was not confirmed and has been cancelled. No call was placed.',
+  emergencyTimedOut:
+    'Emergency confirmation timed out and was cancelled. No call was placed.',
   emergencyLocationUnavailable:
     'I could not get a current GPS position, so I did not share a location.',
   emergencyLocationShareOpened:

@@ -172,7 +172,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                 <Text style={styles.previewBadgeText}>AI VISION READY</Text>
               </View>
               <Text style={styles.engineChip}>
-                Engine: {settings.aiInferenceMode.toUpperCase()}
+                Smart Vision • Auto AI
               </Text>
             </View>
 

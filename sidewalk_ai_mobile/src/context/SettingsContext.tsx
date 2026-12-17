@@ -1,4 +1,11 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { configureActiveAIEngine } from '../ai/hybridEngine';
 import { loadSettings, saveSettings } from '../services/storageService';
 import { AppSettings, DEFAULT_APP_SETTINGS } from '../types/detection';
@@ -21,15 +28,18 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
   const [isLoaded, setIsLoaded] = useState(false);
 
   useEffect(() => {
-    configureActiveAIEngine(DEFAULT_APP_SETTINGS.aiInferenceMode);
+    configureActiveAIEngine('auto');
     let mounted = true;
     loadSettings().then((loaded) => {
       if (mounted) {
-        setSettings(loaded);
-        configureActiveAIEngine(loaded.aiInferenceMode);
+        const normalized: AppSettings = { ...loaded, aiInferenceMode: 'auto' };
+        settingsRef.current = normalized;
+        setSettings(normalized);
+        configureActiveAIEngine('auto');
         setIsLoaded(true);
       }
     });
@@ -39,14 +49,15 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const updateSettings = useCallback(async (patch: Partial<AppSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      if (patch.aiInferenceMode) {
-        configureActiveAIEngine(patch.aiInferenceMode);
-      }
-      saveSettings(next).catch(() => undefined);
-      return next;
-    });
+    const next: AppSettings = {
+      ...settingsRef.current,
+      ...patch,
+      aiInferenceMode: 'auto',
+    };
+    settingsRef.current = next;
+    setSettings(next);
+    configureActiveAIEngine('auto');
+    await saveSettings(next);
   }, []);
 
   const fontScale = settings.largeTextMode ? 1.18 : 1.0;

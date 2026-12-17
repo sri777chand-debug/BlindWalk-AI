@@ -41,7 +41,7 @@
     "web": "expo start --web",
     "postinstall": "patch-package",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/aiIntegration.test.js .test-build/tests/directionalDecisionEngine.test.js .test-build/tests/voiceCommandProcessor.test.js .test-build/tests/voiceGuidancePipeline.test.js",
+    "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/aiIntegration.test.js .test-build/tests/directionalDecisionEngine.test.js .test-build/tests/emergencyContactAndVoiceFlow.test.js .test-build/tests/voiceCommandProcessor.test.js .test-build/tests/voiceGuidancePipeline.test.js",
     "lint": "expo lint"
   },
   "private": true
